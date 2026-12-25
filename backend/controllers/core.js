@@ -26,6 +26,47 @@ const shiftSegments = (shift) =>
 const fail = (message, status = 400) =>
   Object.assign(new Error(message), { status });
 
+async function ensureMembershipSeatAvailable(
+  conn,
+  { seatId, plan, startDate, endDate },
+) {
+  if (!seatId) return;
+  if (!["Morning", "Afternoon", "Full Day"].includes(plan))
+    throw fail("Select a valid membership plan.");
+  const [seat] = await conn.execute(
+    "SELECT id FROM seats WHERE id=? AND is_active=1",
+    [seatId],
+  );
+  if (!seat.length) throw fail("Selected seat is not available.", 404);
+  const planConflict =
+    plan === "Full Day"
+      ? "plan IN ('Morning','Afternoon','Full Day')"
+      : plan === "Morning"
+        ? "plan IN ('Morning','Full Day')"
+        : "plan IN ('Afternoon','Full Day')";
+  const [memberships] = await conn.execute(
+    `SELECT id FROM memberships WHERE seat_id=? AND status='active' AND start_date<=? AND end_date>=? AND ${planConflict} LIMIT 1`,
+    [seatId, endDate, startDate],
+  );
+  if (memberships.length)
+    throw fail(
+      "This seat is already assigned for an overlapping membership period.",
+      409,
+    );
+  const bookingConflict =
+    plan === "Full Day"
+      ? "shift IN ('Morning','Afternoon','Full Day')"
+      : plan === "Morning"
+        ? "shift IN ('Morning','Full Day')"
+        : "shift IN ('Afternoon','Full Day')";
+  const [bookings] = await conn.execute(
+    `SELECT id FROM seat_bookings WHERE seat_id=? AND status='confirmed' AND start_date<=? AND end_date>=? AND ${bookingConflict} LIMIT 1`,
+    [seatId, endDate, startDate],
+  );
+  if (bookings.length)
+    throw fail("This seat is already booked for the selected period.", 409);
+}
+
 export async function health(req, res) {
   await query("SELECT 1 AS ok");
   res.json({
@@ -57,10 +98,16 @@ export async function login(req, res) {
 }
 
 export async function listStudents(req, res) {
-  const rows =
-    await query(`SELECT s.*, m.plan, m.seat_id, m.start_date, m.end_date, m.fee
-    FROM students s LEFT JOIN memberships m ON m.id = (SELECT id FROM memberships WHERE student_id=s.id ORDER BY id DESC LIMIT 1)
-    ORDER BY s.id DESC`);
+  const rows = await query(`
+    SELECT s.*, m.plan, m.seat_id, m.start_date, m.end_date, m.fee,
+      CASE WHEN sa.student_id IS NULL THEN 0 ELSE 1 END AS portal_enabled
+    FROM students s
+    LEFT JOIN memberships m ON m.id = (
+      SELECT id FROM memberships WHERE student_id=s.id ORDER BY id DESC LIMIT 1
+    )
+    LEFT JOIN student_accounts sa ON sa.student_id=s.id
+    ORDER BY s.id DESC
+  `);
   res.json(rows);
 }
 export async function createStudent(req, res) {
@@ -86,6 +133,12 @@ export async function createStudent(req, res) {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
+    await ensureMembershipSeatAvailable(conn, {
+      seatId,
+      plan,
+      startDate,
+      endDate,
+    });
     const [r] = await conn.execute(
       "INSERT INTO students (name, phone, address, joined_on) VALUES (?,?,?,?)",
       [name.trim(), safePhone(phone), address, joined],
@@ -137,6 +190,12 @@ export async function updateStudent(req, res) {
       endDate ||
       fee !== undefined
     ) {
+      await ensureMembershipSeatAvailable(conn, {
+        seatId: seatId ?? null,
+        plan: plan || "Full Day",
+        startDate: startDate || today(),
+        endDate: endDate || today(),
+      });
       await conn.execute(
         "INSERT INTO memberships (student_id,plan,seat_id,start_date,end_date,fee,status) VALUES (?,?,?,?,?,?,?)",
         [
@@ -338,7 +397,7 @@ async function recordPaymentSuccess({
   if (booking.status === "confirmed") return { status: "paid" };
   if (booking.status === "refund_required")
     return { status: "refund_required" };
-  if (booking.status !== "pending_payment")
+  if (!["pending_payment", "payment_failed"].includes(booking.status))
     throw fail("This booking is no longer payable.", 409);
   const [dupes] = await conn.execute(
     "SELECT id FROM payments WHERE gateway_payment_id=? LIMIT 1",
@@ -398,7 +457,10 @@ export async function createRazorpayOrder(req, res) {
     `SELECT id,student_id,amount,status FROM ${table} WHERE id=?`,
     [bookingId],
   );
-  if (!rows.length || rows[0].status !== "pending_payment")
+  if (
+    !rows.length ||
+    !["pending_payment", "payment_failed"].includes(rows[0].status)
+  )
     throw fail("Pending booking not found.", 404);
   const booking = rows[0];
   const order = await razorpayClient().orders.create({
@@ -411,10 +473,12 @@ export async function createRazorpayOrder(req, res) {
       studentId: String(booking.student_id),
     },
   });
-  await query("UPDATE " + table + " SET gateway_order_id=? WHERE id=?", [
-    order.id,
-    bookingId,
-  ]);
+  await query(
+    "UPDATE " +
+      table +
+      " SET status='pending_payment',gateway_order_id=? WHERE id=?",
+    [order.id, bookingId],
+  );
   res.json({
     keyId: process.env.RAZORPAY_KEY_ID,
     orderId: order.id,
@@ -531,14 +595,30 @@ export async function razorpayWebhook(req, res) {
   }
   res.json({ received: true });
 }
-export async function recordCashPayment(req, res) {
-  const { bookingType, bookingId, amount, note = "" } = req.body;
+export async function recordManualPayment(req, res) {
+  const {
+    bookingType,
+    bookingId,
+    amount,
+    method = "Cash",
+    referenceNumber = "",
+    note = "",
+  } = req.body;
+  const allowedMethods = ["Cash", "UPI", "Other"];
   if (
     !["seat", "locker"].includes(bookingType) ||
     !bookingId ||
-    Number(amount) <= 0
+    !Number.isFinite(Number(amount)) ||
+    Number(amount) <= 0 ||
+    !allowedMethods.includes(method)
   )
-    throw fail("Valid booking and amount required.");
+    throw fail(
+      "Valid booking, amount and offline payment method are required.",
+    );
+  if (method !== "Cash" && !String(referenceNumber).trim())
+    throw fail(
+      "Enter the UPI transaction ID or bank transfer reference number.",
+    );
   const table = bookingType === "seat" ? "seat_bookings" : "locker_bookings";
   const conn = await pool.getConnection();
   try {
@@ -547,19 +627,32 @@ export async function recordCashPayment(req, res) {
       `SELECT * FROM ${table} WHERE id=? FOR UPDATE`,
       [bookingId],
     );
-    if (!rows.length || rows[0].status !== "pending_payment")
-      throw fail("Pending booking not found.", 404);
+    if (
+      !rows.length ||
+      !["pending_payment", "payment_failed"].includes(rows[0].status)
+    )
+      throw fail("This booking is not awaiting payment.", 404);
     if (Number(amount) !== Number(rows[0].amount))
-      throw fail("Cash amount must match the booking amount.");
-    const [existingCash] = await conn.execute(
-      "SELECT id FROM payments WHERE booking_type=? AND booking_id=? AND method='Cash' AND status='pending_verification' LIMIT 1",
+      throw fail("Payment amount must match the booking amount.");
+    const [existing] = await conn.execute(
+      "SELECT id FROM payments WHERE booking_type=? AND booking_id=? AND status='pending_verification' LIMIT 1",
       [bookingType, bookingId],
     );
-    if (existingCash.length)
+    if (existing.length)
       throw fail(
-        "A cash payment for this booking is already awaiting verification.",
+        "A payment for this booking is already awaiting admin verification.",
         409,
       );
+    const methodLabel = method === "Other" ? "Bank Transfer" : method;
+    const details = [
+      referenceNumber
+        ? `${methodLabel} reference: ${String(referenceNumber).trim()}`
+        : "",
+      String(note || "").trim(),
+    ]
+      .filter(Boolean)
+      .join(" | ")
+      .slice(0, 500);
     await conn.execute(
       "INSERT INTO payments (student_id,booking_type,booking_id,amount,method,status,note) VALUES (?,?,?,?,?,?,?)",
       [
@@ -567,15 +660,15 @@ export async function recordCashPayment(req, res) {
         bookingType,
         bookingId,
         Number(amount),
-        "Cash",
+        method,
         "pending_verification",
-        note,
+        details || null,
       ],
     );
     await conn.commit();
     res.status(201).json({
       status: "pending_verification",
-      message: "Cash payment is awaiting admin verification.",
+      message: `${methodLabel} payment recorded and sent to Admin for verification. The booking is not confirmed yet.`,
     });
   } catch (e) {
     await conn.rollback();
@@ -584,38 +677,68 @@ export async function recordCashPayment(req, res) {
     conn.release();
   }
 }
+
+// Kept for compatibility with older clients that still call /payments/cash.
+export async function recordCashPayment(req, res) {
+  req.body.method = req.body.method || "Cash";
+  return recordManualPayment(req, res);
+}
+
 export async function verifyCashPayment(req, res) {
   const { paymentId, approve } = req.body;
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
     const [ps] = await conn.execute(
-      "SELECT * FROM payments WHERE id=? AND method='Cash' AND status='pending_verification' FOR UPDATE",
+      "SELECT * FROM payments WHERE id=? AND method IN ('Cash','UPI','Other') AND status='pending_verification' FOR UPDATE",
       [paymentId],
     );
-    if (!ps.length) throw fail("Pending cash payment not found.", 404);
-    const p = ps[0];
+    if (!ps.length) throw fail("Pending offline payment not found.", 404);
+    const payment = ps[0];
     if (!approve) {
       await conn.execute("UPDATE payments SET status='rejected' WHERE id=?", [
         paymentId,
       ]);
       await conn.commit();
-      return res.json({ status: "rejected" });
+      return res.json({
+        status: "rejected",
+        message: "Payment rejected. The booking remains unpaid.",
+      });
     }
+
+    // General staff-entered payments (membership, registration, other) do not
+    // reserve a seat or locker, so Admin approval simply completes the record.
+    if (
+      !["seat", "locker"].includes(payment.booking_type) ||
+      !payment.booking_id
+    ) {
+      await conn.execute(
+        "UPDATE payments SET status='paid',paid_at=NOW(),verified_by=? WHERE id=?",
+        [req.admin.id, paymentId],
+      );
+      await conn.commit();
+      return res.json({
+        status: "paid",
+        message: "Payment verified and marked paid.",
+      });
+    }
+
     const table =
-      p.booking_type === "seat" ? "seat_bookings" : "locker_bookings";
-    const [bs] = await conn.execute(
+      payment.booking_type === "seat" ? "seat_bookings" : "locker_bookings";
+    const [bookings] = await conn.execute(
       `SELECT * FROM ${table} WHERE id=? FOR UPDATE`,
-      [p.booking_id],
+      [payment.booking_id],
     );
-    if (!bs.length) throw fail("Booking not found.", 404);
-    if (bs[0].status !== "pending_payment")
+    if (!bookings.length) throw fail("Booking not found.", 404);
+    const booking = bookings[0];
+    if (!["pending_payment", "payment_failed"].includes(booking.status))
       throw fail(
         "This booking is no longer awaiting payment verification.",
         409,
       );
-    if (p.booking_type === "seat") {
-      const confirmedShift = bs[0].shift;
+
+    if (payment.booking_type === "seat") {
+      const confirmedShift = booking.shift;
       const shiftConflictCondition =
         confirmedShift === "Full Day"
           ? "shift IN ('Morning', 'Afternoon', 'Full Day')"
@@ -625,33 +748,53 @@ export async function verifyCashPayment(req, res) {
               ? "(shift='Full Day' OR shift='Afternoon')"
               : null;
       if (!shiftConflictCondition) throw fail("Invalid seat shift.");
-      const [c] = await conn.execute(
+      const [conflicts] = await conn.execute(
         `SELECT id FROM seat_bookings
          WHERE seat_id=? AND id<>? AND status='confirmed'
-           AND start_date<=? AND end_date>=?
-           AND ${shiftConflictCondition}
+           AND start_date<=? AND end_date>=? AND ${shiftConflictCondition}
          LIMIT 1`,
-        [bs[0].seat_id, p.booking_id, bs[0].end_date, bs[0].start_date],
+        [
+          booking.seat_id,
+          payment.booking_id,
+          booking.end_date,
+          booking.start_date,
+        ],
       );
-      if (c.length) throw fail("Seat is no longer available.");
+      if (conflicts.length)
+        throw fail(
+          "Seat is no longer available. Do not approve this payment; resolve the booking conflict first.",
+        );
     } else {
-      const [c] = await conn.execute(
+      const [conflicts] = await conn.execute(
         "SELECT id FROM locker_bookings WHERE locker_id=? AND id<>? AND status='confirmed' AND start_date<=? AND end_date>=? LIMIT 1",
-        [bs[0].locker_id, p.booking_id, bs[0].end_date, bs[0].start_date],
+        [
+          booking.locker_id,
+          payment.booking_id,
+          booking.end_date,
+          booking.start_date,
+        ],
       );
-      if (c.length) throw fail("Locker is no longer available.");
+      if (conflicts.length)
+        throw fail(
+          "Locker is no longer available. Do not approve this payment; resolve the booking conflict first.",
+        );
     }
-    await reserveResourceSlots(conn, p.booking_type, bs[0]);
+
+    await reserveResourceSlots(conn, payment.booking_type, booking);
     await conn.execute(
       `UPDATE ${table} SET status='confirmed',confirmed_at=NOW() WHERE id=?`,
-      [p.booking_id],
+      [payment.booking_id],
     );
     await conn.execute(
       "UPDATE payments SET status='paid',paid_at=NOW(),verified_by=? WHERE id=?",
       [req.admin.id, paymentId],
     );
     await conn.commit();
-    res.json({ status: "paid", bookingStatus: "confirmed" });
+    res.json({
+      status: "paid",
+      bookingStatus: "confirmed",
+      message: "Payment verified and booking confirmed.",
+    });
   } catch (e) {
     await conn.rollback();
     throw e;
@@ -816,18 +959,151 @@ export async function getAttendanceQr(req, res) {
   const dataUrl = await QRCode.toDataURL(url, { width: 420, margin: 2 });
   res.json({ url, dataUrl });
 }
+export async function listPendingBookings(req, res) {
+  const [seatRows, lockerRows] = await Promise.all([
+    query(`
+      SELECT b.id AS booking_id, 'seat' AS booking_type, b.status, b.amount,
+        b.created_at, b.start_date, b.end_date, b.shift AS plan,
+        s.id AS student_id, s.name AS student_name, s.phone,
+        st.seat_number AS resource_number, st.lab_name AS resource_location
+      FROM seat_bookings b
+      JOIN students s ON s.id=b.student_id
+      JOIN seats st ON st.id=b.seat_id
+      WHERE b.status IN ('pending_payment','payment_failed','refund_required')
+        AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.booking_type='seat' AND p.booking_id=b.id AND p.status='pending_verification')
+      ORDER BY b.created_at DESC
+    `),
+    query(`
+      SELECT b.id AS booking_id, 'locker' AS booking_type, b.status, b.amount,
+        b.created_at, b.start_date, b.end_date, NULL AS plan,
+        s.id AS student_id, s.name AS student_name, s.phone,
+        l.locker_number AS resource_number, l.location AS resource_location
+      FROM locker_bookings b
+      JOIN students s ON s.id=b.student_id
+      JOIN lockers l ON l.id=b.locker_id
+      WHERE b.status IN ('pending_payment','payment_failed','refund_required')
+        AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.booking_type='locker' AND p.booking_id=b.id AND p.status='pending_verification')
+      ORDER BY b.created_at DESC
+    `),
+  ]);
+  res.json(
+    [...seatRows, ...lockerRows].sort(
+      (a, b) =>
+        new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+    ),
+  );
+}
+
 export async function dashboard(req, res) {
-  const [[students], [seatCount], [lockerCount], [income], [attendance]] =
-    await Promise.all([
-      query("SELECT COUNT(*) total, SUM(is_active=1) active FROM students"),
-      query("SELECT COUNT(*) total FROM seats"),
-      query("SELECT COUNT(*) total FROM lockers"),
-      query(
-        "SELECT COALESCE(SUM(amount),0) total FROM payments WHERE status='paid' AND MONTH(paid_at)=MONTH(CURDATE()) AND YEAR(paid_at)=YEAR(CURDATE())",
+  const [
+    [students],
+    [seatInventory],
+    [seatOccupancy],
+    [memberships],
+    planBreakdown,
+    [lockerInventory],
+    [lockerOccupancy],
+    [income],
+    [todayAttendance],
+    attendanceWeek,
+    recentStudents,
+    activity,
+    [pendingBookings],
+  ] = await Promise.all([
+    query(`SELECT COUNT(*) total,
+      COALESCE(SUM(is_active=1),0) active,
+      COALESCE(SUM(YEAR(joined_on)=YEAR(CURDATE()) AND MONTH(joined_on)=MONTH(CURDATE())),0) newThisMonth
+      FROM students`),
+    query(
+      `SELECT COUNT(*) total, COALESCE(SUM(is_active=1),0) active FROM seats`,
+    ),
+    query(`SELECT COUNT(DISTINCT seat_id) total FROM seat_bookings
+      WHERE status='confirmed' AND start_date<=CURDATE() AND end_date>=CURDATE()`),
+    query(`SELECT COUNT(*) total,
+      COALESCE(SUM(status='active' AND start_date<=CURDATE() AND end_date>=CURDATE()),0) active
+      FROM memberships`),
+    query(`SELECT plan, COUNT(*) total FROM memberships
+      WHERE status='active' AND start_date<=CURDATE() AND end_date>=CURDATE()
+      GROUP BY plan`),
+    query(
+      `SELECT COUNT(*) total, COALESCE(SUM(is_active=1),0) active FROM lockers`,
+    ),
+    query(`SELECT COUNT(DISTINCT locker_id) total FROM locker_bookings
+      WHERE status='confirmed' AND start_date<=CURDATE() AND end_date>=CURDATE()`),
+    query(`SELECT COALESCE(SUM(amount),0) total FROM payments
+      WHERE status='paid' AND MONTH(paid_at)=MONTH(CURDATE()) AND YEAR(paid_at)=YEAR(CURDATE())`),
+    query(
+      `SELECT COUNT(DISTINCT student_id) total FROM attendance WHERE attendance_date=CURDATE()`,
+    ),
+    query(`SELECT attendance_date AS day, COUNT(DISTINCT student_id) AS total
+      FROM attendance WHERE attendance_date>=DATE_SUB(CURDATE(), INTERVAL 6 DAY)
+      AND attendance_date<=CURDATE() GROUP BY attendance_date ORDER BY attendance_date`),
+    query(`SELECT s.id,s.name,s.phone,s.joined_on,s.is_active,m.plan,m.end_date,
+        st.seat_number,st.lab_name
+      FROM students s
+      LEFT JOIN memberships m ON m.id=(SELECT id FROM memberships WHERE student_id=s.id ORDER BY id DESC LIMIT 1)
+      LEFT JOIN seats st ON st.id=m.seat_id
+      ORDER BY s.id DESC LIMIT 6`),
+    query(`SELECT * FROM (
+        SELECT s.created_at AS activity_at, 'New student registered' AS title,
+          CONCAT(s.name,' was added to the library') AS detail, 'student' AS activity_type
+          FROM students s
+        UNION ALL
+        SELECT p.paid_at AS activity_at, 'Payment received' AS title,
+          CONCAT('₹',FORMAT(p.amount,0),' received from ',s.name) AS detail, 'payment' AS activity_type
+          FROM payments p JOIN students s ON s.id=p.student_id
+          WHERE p.status='paid' AND p.paid_at IS NOT NULL
+        UNION ALL
+        SELECT a.check_in AS activity_at, 'Attendance check-in' AS title,
+          CONCAT(s.name,' checked in') AS detail, 'attendance' AS activity_type
+          FROM attendance a JOIN students s ON s.id=a.student_id
+        UNION ALL
+        SELECT b.confirmed_at AS activity_at, 'Seat booking confirmed' AS title,
+          CONCAT(s.name,' · Seat ',st.seat_number) AS detail, 'seat' AS activity_type
+          FROM seat_bookings b JOIN students s ON s.id=b.student_id
+          JOIN seats st ON st.id=b.seat_id WHERE b.status='confirmed'
+        UNION ALL
+        SELECT b.confirmed_at AS activity_at, 'Locker assigned' AS title,
+          CONCAT(s.name,' · Locker ',l.locker_number) AS detail, 'locker' AS activity_type
+          FROM locker_bookings b JOIN students s ON s.id=b.student_id
+          JOIN lockers l ON l.id=b.locker_id WHERE b.status='confirmed'
+      ) events WHERE activity_at IS NOT NULL
+      ORDER BY activity_at DESC LIMIT 8`),
+    query(`SELECT
+      (SELECT COUNT(*) FROM seat_bookings WHERE status IN ('pending_payment','payment_failed','refund_required')) +
+      (SELECT COUNT(*) FROM locker_bookings WHERE status IN ('pending_payment','payment_failed','refund_required')) AS total`),
+  ]);
+  res.json({
+    students: students || { total: 0, active: 0, newThisMonth: 0 },
+    seats: {
+      ...seatInventory,
+      occupied: Number(seatOccupancy?.total || 0),
+      available: Math.max(
+        0,
+        Number(seatInventory?.active || 0) - Number(seatOccupancy?.total || 0),
       ),
-      query(
-        "SELECT COUNT(DISTINCT student_id) total FROM attendance WHERE attendance_date=CURDATE()",
+    },
+    memberships: {
+      ...memberships,
+      byPlan: planBreakdown.reduce((acc, row) => {
+        acc[row.plan] = Number(row.total || 0);
+        return acc;
+      }, {}),
+    },
+    lockers: {
+      ...lockerInventory,
+      occupied: Number(lockerOccupancy?.total || 0),
+      available: Math.max(
+        0,
+        Number(lockerInventory?.active || 0) -
+          Number(lockerOccupancy?.total || 0),
       ),
-    ]);
-  res.json({ students, seatCount, lockerCount, income, attendance });
+    },
+    income,
+    todayAttendance,
+    attendanceWeek,
+    recentStudents,
+    activity,
+    pendingBookings,
+  });
 }

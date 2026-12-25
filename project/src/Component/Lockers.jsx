@@ -63,7 +63,7 @@ export default function Lockers() {
         amount: Number(amount),
       });
       setMessage(
-        `Locker booking #${r.bookingId} created. It remains available until payment is verified.`,
+        `Locker booking #${r.bookingId} created. It is saved as unpaid and will remain in Payments until payment is confirmed. The locker remains available until payment is verified.`,
       );
     } catch (e) {
       setError(e.message);
@@ -287,10 +287,16 @@ export default function Lockers() {
                 </button>
                 <button
                   disabled={busy}
-                  onClick={() => setPending(null)}
+                  onClick={() => {
+                    const bookingId = pending.bookingId;
+                    setPending(null);
+                    setMessage(
+                      `Booking #${bookingId} is still saved as unpaid. Find it in Payments → All payments & outstanding bookings.`,
+                    );
+                  }}
                   className="rounded-lg border border-[#eadfc6] px-4 py-2 text-sm"
                 >
-                  Dismiss
+                  Hide alert
                 </button>
               </div>
             </div>

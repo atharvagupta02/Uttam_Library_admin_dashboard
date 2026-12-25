@@ -8,9 +8,9 @@ import {
   CalendarCheck,
   CreditCard,
   Wallet,
+  Bell,
   Lock,
   BarChart3,
-  Bell,
   Menu,
   X,
   ChevronDown,
@@ -24,16 +24,19 @@ import {
 
 import logo from "./photos/logo.PNG";
 import { clearAdminToken } from "../services/api";
+import NotificationBell from "./NotificationBell.jsx";
 
 const LINKS = [
-  { label: "Dashboard", icon: Home, path: "/" },
+  { label: "Dashboard", icon: Home, path: "/admin" },
   { label: "Students", icon: Users, path: "/student" },
+  { label: "Staff", icon: Users, path: "/staff-management" },
   { label: "Seats", icon: Armchair, path: "/seat" },
   { label: "Attendance", icon: CalendarCheck, path: "/attendance" },
   { label: "Memberships", icon: CreditCard, path: "/Membership" },
   { label: "Payments", icon: Wallet, path: "/Payments" },
   { label: "Lockers", icon: Lock, path: "/lockers" },
   { label: "Reports", icon: BarChart3, path: "/Reports" },
+  { label: "Notifications", icon: Bell, path: "/notifications" },
 ];
 
 export default function Navbar() {
@@ -43,7 +46,6 @@ export default function Navbar() {
   const [mobile, setMobile] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [profile, setProfile] = useState(false);
-  const [bell, setBell] = useState(false);
   const [search, setSearch] = useState("");
 
   const active =
@@ -52,7 +54,6 @@ export default function Navbar() {
   const go = (path) => {
     navigate(path);
     setMobile(false);
-    setBell(false);
     setProfile(false);
   };
 
@@ -89,35 +90,8 @@ export default function Navbar() {
           </div>
         </div>
 
-        <button
-          onClick={() => setBell(!bell)}
-          className="relative rounded-lg p-2 text-[#66533A] hover:bg-[#F8F3E8]"
-          aria-label="Notifications"
-        >
-          <Bell size={21} />
-          <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-red-500" />
-        </button>
+        <NotificationBell />
       </header>
-
-      {/* MOBILE NOTIFICATIONS */}
-      {bell && (
-        <div className="fixed right-3 top-20 z-[60] w-72 rounded-xl border border-[#EDE3D0] bg-white p-2 text-sm text-[#34200c] shadow-xl lg:hidden">
-          <p className="px-3 py-2 font-bold">Notifications</p>
-          {[
-            ["Payment received", "₹3,000 from Priya K."],
-            ["Membership expiring", "5 plans end this week"],
-            ["Locker assigned", "Aman Verma - L14"],
-          ].map(([title, description]) => (
-            <div
-              key={title}
-              className="rounded-lg px-3 py-2 hover:bg-[#F8F3E8]"
-            >
-              <b className="block">{title}</b>
-              <small className="text-[#8B7355]">{description}</small>
-            </div>
-          ))}
-        </div>
-      )}
 
       {/* SIDEBAR */}
       <aside
@@ -234,47 +208,9 @@ export default function Navbar() {
           )}
         </nav>
 
-        {/* NOTIFICATIONS */}
-        <div className="relative shrink-0 border-t border-[#EDE3D0] px-3 py-3">
-          <button
-            onClick={() => {
-              setBell(!bell);
-              setProfile(false);
-            }}
-            className={`
-              flex w-full items-center gap-3 rounded-xl px-3 py-3
-              text-sm text-[#66533A] transition
-              hover:bg-[#F8F3E8]
-              ${collapsed ? "justify-center" : ""}
-            `}
-          >
-            <span className="relative">
-              <Bell size={20} />
-              <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-red-500" />
-            </span>
-
-            {!collapsed && <span>Notifications</span>}
-          </button>
-
-          {bell && (
-            <div className="absolute bottom-16 left-full z-50 ml-2 w-72 rounded-xl border border-[#EDE3D0] bg-white p-2 text-sm text-[#34200c] shadow-xl">
-              <p className="px-3 py-2 font-bold">Notifications</p>
-
-              {[
-                ["Payment received", "₹3,000 from Priya K."],
-                ["Membership expiring", "5 plans end this week"],
-                ["Locker assigned", "Aman Verma - L14"],
-              ].map(([title, description]) => (
-                <div
-                  key={title}
-                  className="rounded-lg px-3 py-2 transition hover:bg-[#F8F3E8]"
-                >
-                  <b className="block">{title}</b>
-                  <small className="text-[#8B7355]">{description}</small>
-                </div>
-              ))}
-            </div>
-          )}
+        {/* LIVE NOTIFICATIONS */}
+        <div className="shrink-0 border-t border-[#EDE3D0] px-3 py-3">
+          <NotificationBell sidebar collapsed={collapsed} />
         </div>
 
         {/* PROFILE */}
@@ -282,7 +218,6 @@ export default function Navbar() {
           <button
             onClick={() => {
               setProfile(!profile);
-              setBell(false);
             }}
             className={`
               flex w-full items-center gap-3 rounded-xl p-2

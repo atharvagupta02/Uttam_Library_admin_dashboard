@@ -35,7 +35,7 @@ export default function AdminLogin() {
         );
       }
       setAdminToken(result.token);
-      navigate("/", { replace: true });
+      navigate("/admin", { replace: true });
     } catch (err) {
       setError(
         err.message === "Failed to fetch"

@@ -97,7 +97,7 @@ export default function Seats() {
         amount: Number(amount),
       });
       setMessage(
-        `Booking #${result.bookingId} created and awaiting payment. The seat is not locked yet.`,
+        `Booking #${result.bookingId} created. It is saved as unpaid and will remain in Payments until payment is confirmed. The seat is not locked yet.`,
       );
     } catch (e) {
       setError(e.message);
@@ -355,10 +355,16 @@ export default function Seats() {
                 </button>
                 <button
                   disabled={busy}
-                  onClick={() => setPending(null)}
+                  onClick={() => {
+                    const bookingId = pending.bookingId;
+                    setPending(null);
+                    setMessage(
+                      `Booking #${bookingId} is still saved as unpaid. Find it in Payments → All payments & outstanding bookings.`,
+                    );
+                  }}
                   className="rounded-lg border border-[#eadfc6] px-4 py-2 text-sm"
                 >
-                  Dismiss
+                  Hide alert
                 </button>
               </div>
             </div>
