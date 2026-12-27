@@ -8,7 +8,10 @@ import {
   verifyCheckoutSignature,
   verifyWebhookSignature,
 } from "../services/razorpay.js";
-import { sendPhoneOtp, checkPhoneOtp } from "../services/attendance.js";
+import {
+  normalizeVisitWindow,
+  previousVisitWindow,
+} from "../utils/visitWindow.js";
 
 const today = () => new Date().toISOString().slice(0, 10);
 const safePhone = (value) =>
@@ -26,7 +29,7 @@ const shiftSegments = (shift) =>
 const fail = (message, status = 400) =>
   Object.assign(new Error(message), { status });
 
-async function ensureMembershipSeatAvailable(
+export async function ensureMembershipSeatAvailable(
   conn,
   { seatId, plan, startDate, endDate },
 ) {
@@ -99,7 +102,7 @@ export async function login(req, res) {
 
 export async function listStudents(req, res) {
   const rows = await query(`
-    SELECT s.*, m.plan, m.seat_id, m.start_date, m.end_date, m.fee,
+    SELECT s.*, m.plan, m.seat_id, m.start_date, m.end_date, m.fee, m.visit_from, m.visit_to,
       CASE WHEN sa.student_id IS NULL THEN 0 ELSE 1 END AS portal_enabled
     FROM students s
     LEFT JOIN memberships m ON m.id = (
@@ -121,6 +124,8 @@ export async function createStudent(req, res) {
     startDate = today(),
     endDate,
     fee = 0,
+    visitFrom = null,
+    visitTo = null,
   } = req.body;
   if (
     !String(name || "").trim() ||
@@ -130,6 +135,7 @@ export async function createStudent(req, res) {
     throw fail(
       "Name, valid 10-digit phone and membership end date are required.",
     );
+  const visit = normalizeVisitWindow(plan, visitFrom, visitTo);
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
@@ -144,8 +150,18 @@ export async function createStudent(req, res) {
       [name.trim(), safePhone(phone), address, joined],
     );
     await conn.execute(
-      "INSERT INTO memberships (student_id, plan, seat_id, start_date, end_date, fee, status) VALUES (?,?,?,?,?,?,?)",
-      [r.insertId, plan, seatId, startDate, endDate, Number(fee), "active"],
+      "INSERT INTO memberships (student_id, plan, seat_id, start_date, end_date, fee, status, visit_from, visit_to) VALUES (?,?,?,?,?,?,?,?,?)",
+      [
+        r.insertId,
+        plan,
+        seatId,
+        startDate,
+        endDate,
+        Number(fee),
+        "active",
+        visit.from,
+        visit.to,
+      ],
     );
     await conn.commit();
     res.status(201).json({ id: r.insertId, message: "Student created." });
@@ -169,7 +185,14 @@ export async function updateStudent(req, res) {
     startDate,
     endDate,
     fee,
+    visitFrom,
+    visitTo,
   } = req.body;
+  const visitGiven = visitFrom !== undefined || visitTo !== undefined;
+  const visitPlan = plan || "Full Day";
+  const givenVisit = visitGiven
+    ? normalizeVisitWindow(visitPlan, visitFrom, visitTo)
+    : null;
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
@@ -196,8 +219,11 @@ export async function updateStudent(req, res) {
         startDate: startDate || today(),
         endDate: endDate || today(),
       });
+      const visit =
+        givenVisit ||
+        (await previousVisitWindow(conn, req.params.id, visitPlan));
       await conn.execute(
-        "INSERT INTO memberships (student_id,plan,seat_id,start_date,end_date,fee,status) VALUES (?,?,?,?,?,?,?)",
+        "INSERT INTO memberships (student_id,plan,seat_id,start_date,end_date,fee,status,visit_from,visit_to) VALUES (?,?,?,?,?,?,?,?,?)",
         [
           req.params.id,
           plan || "Full Day",
@@ -206,6 +232,8 @@ export async function updateStudent(req, res) {
           endDate || today(),
           Number(fee || 0),
           "active",
+          visit.from,
+          visit.to,
         ],
       );
     }
@@ -854,53 +882,78 @@ export async function listMemberships(req, res) {
   );
 }
 
-export async function requestAttendanceOtp(req, res) {
-  const phone = safePhone(req.body.phone);
-  if (!/^\d{10}$/.test(phone))
-    throw fail("Enter a valid 10-digit registered mobile number.");
-  const rows = await query(
-    "SELECT id FROM students WHERE phone=? AND is_active=1",
-    [phone],
-  );
-  if (!rows.length)
-    throw fail(
-      "No active student found with this registered mobile number.",
-      404,
-    );
-  await sendPhoneOtp(phone);
-  res.json({ message: "OTP sent to registered mobile number." });
-}
 export async function markAttendance(req, res) {
   const phone = safePhone(req.body.phone),
-    code = String(req.body.otp || ""),
+    password = String(req.body.password || ""),
     qrToken = String(req.body.qrToken || "");
-  if (!/^\d{10}$/.test(phone) || !code || !qrToken)
-    throw fail("Mobile number, OTP and QR token are required.");
-  const [settings] = await query(
+  if (!/^\d{10}$/.test(phone) || !password || !qrToken)
+    throw fail("Mobile number, password and the library QR code are required.");
+
+  // 1) the QR must be the current library QR
+  const settings = await query(
     "SELECT setting_value FROM app_settings WHERE setting_key='attendance_qr_token'",
   );
+  const saved = settings.length ? settings[0].setting_value : "";
   if (
-    !settings.length ||
-    settings[0].setting_value.length !== qrToken.length ||
-    !crypto.timingSafeEqual(
-      Buffer.from(settings[0].setting_value),
-      Buffer.from(qrToken),
-    )
+    !saved ||
+    saved.length !== qrToken.length ||
+    !crypto.timingSafeEqual(Buffer.from(saved), Buffer.from(qrToken))
   )
-    throw fail("This attendance QR code is invalid.", 403);
-  if (!(await checkPhoneOtp(phone, code)))
-    throw fail("OTP is invalid or expired.", 401);
-  const [students] = await query(
-    "SELECT id,name FROM students WHERE phone=? AND is_active=1",
+    throw fail(
+      "This attendance QR code is invalid. Please scan the QR at the library.",
+      403,
+    );
+
+  // 2) mobile number + portal password (same password the student uses for the student portal)
+  const found = await query(
+    `SELECT s.id,s.name,a.password_hash
+     FROM students s LEFT JOIN student_accounts a ON a.student_id=s.id
+     WHERE RIGHT(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(s.phone,' ',''),'+',''),'-',''),'(',''),')',''),10)=?
+       AND s.is_active=1 LIMIT 2`,
     [phone],
   );
-  if (!students.length) throw fail("Student not found.", 404);
+  if (!found.length) throw fail("Invalid mobile number or password.", 401);
+  if (found.length > 1)
+    throw fail(
+      "More than one student has this mobile number. Please contact the library desk.",
+      409,
+    );
+  const student = found[0];
+  if (!student.password_hash)
+    throw fail(
+      "Your portal password is not set yet. Please ask the library desk to set it.",
+      403,
+    );
+  if (!(await bcrypt.compare(password, student.password_hash)))
+    throw fail("Invalid mobile number or password.", 401);
+
+  // 3) membership must be running today
+  const active = await query(
+    "SELECT id FROM memberships WHERE student_id=? AND status='active' AND start_date<=CURDATE() AND end_date>=CURDATE() LIMIT 1",
+    [student.id],
+  );
+  if (!active.length)
+    throw fail(
+      "Your membership is not active. Please contact the library desk.",
+      403,
+    );
+
+  // 4) toggle check-in / check-out
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
+    const [recent] = await conn.execute(
+      "SELECT id FROM attendance WHERE student_id=? AND (check_in>=DATE_SUB(NOW(),INTERVAL 60 SECOND) OR check_out>=DATE_SUB(NOW(),INTERVAL 60 SECOND)) LIMIT 1",
+      [student.id],
+    );
+    if (recent.length)
+      throw fail(
+        "You scanned a moment ago. Please wait a minute before scanning again.",
+        429,
+      );
     const [open] = await conn.execute(
-      "SELECT id,check_in FROM attendance WHERE student_id=? AND attendance_date=CURDATE() AND check_out IS NULL ORDER BY id DESC LIMIT 1 FOR UPDATE",
-      [students[0].id],
+      "SELECT id FROM attendance WHERE student_id=? AND attendance_date=CURDATE() AND check_out IS NULL ORDER BY id DESC LIMIT 1 FOR UPDATE",
+      [student.id],
     );
     if (open.length) {
       await conn.execute("UPDATE attendance SET check_out=NOW() WHERE id=?", [
@@ -909,18 +962,18 @@ export async function markAttendance(req, res) {
       await conn.commit();
       return res.json({
         action: "check_out",
-        student: students[0].name,
+        student: student.name,
         message: "Check-out recorded.",
       });
     }
     await conn.execute(
       "INSERT INTO attendance (student_id,attendance_date,check_in) VALUES (?,CURDATE(),NOW())",
-      [students[0].id],
+      [student.id],
     );
     await conn.commit();
     res.json({
       action: "check_in",
-      student: students[0].name,
+      student: student.name,
       message: "Check-in recorded.",
     });
   } catch (e) {

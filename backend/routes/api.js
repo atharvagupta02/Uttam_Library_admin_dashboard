@@ -8,7 +8,28 @@ import {
 } from "../middleware/auth.js";
 import * as p from "../controllers/portal.js";
 import * as c from "../controllers/core.js";
+import * as imp from "../controllers/studentImport.js";
+import * as rep from "../controllers/reports.js";
+import rateLimit from "express-rate-limit";
 const router = Router();
+// QR attendance is public, so limit wrong-password guessing per mobile number (not per IP:
+// all students may share the library Wi-Fi). Successful scans do not count.
+const attendanceLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 8,
+  skipSuccessfulRequests: true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) =>
+    "att:" +
+    String((req.body && req.body.phone) || "")
+      .replace(/\D/g, "")
+      .slice(-10),
+  message: {
+    message:
+      "Too many wrong attempts for this mobile number. Try again in 15 minutes or ask the library desk.",
+  },
+});
 router.get("/health", asyncRoute(c.health));
 router.post("/auth/admin/login", asyncRoute(c.login));
 router.post("/auth/staff/login", asyncRoute(p.staffLogin));
@@ -76,6 +97,12 @@ router.get(
 router.get("/admin/staff", requireAdmin, asyncRoute(p.listStaff));
 router.post("/admin/staff", requireAdmin, asyncRoute(p.createStaff));
 router.patch("/admin/staff/:id", requireAdmin, asyncRoute(p.updateStaff));
+router.post(
+  "/students/import/preview",
+  requireAdmin,
+  asyncRoute(imp.previewStudentImport),
+);
+router.post("/students/import", requireAdmin, asyncRoute(imp.importStudents));
 router.get(
   "/students",
   requireRoles("admin", "staff"),
@@ -154,8 +181,11 @@ router.get(
   requireRoles("admin", "staff"),
   asyncRoute(c.listMemberships),
 );
-router.post("/attendance/otp", asyncRoute(c.requestAttendanceOtp));
-router.post("/attendance/mark", asyncRoute(c.markAttendance));
+router.post(
+  "/attendance/mark",
+  attendanceLimiter,
+  asyncRoute(c.markAttendance),
+);
 router.get(
   "/attendance/history",
   requireRoles("admin", "staff"),
@@ -167,4 +197,13 @@ router.get(
   asyncRoute(c.getAttendanceQr),
 );
 router.get("/dashboard", requireAdmin, asyncRoute(c.dashboard));
+router.get("/admin/ledger", requireAdmin, asyncRoute(rep.getLedger));
+router.post("/admin/ledger", requireAdmin, asyncRoute(rep.createEntry));
+router.put("/admin/ledger/:id", requireAdmin, asyncRoute(rep.updateEntry));
+router.delete("/admin/ledger/:id", requireAdmin, asyncRoute(rep.deleteEntry));
+router.put(
+  "/admin/reconciliation",
+  requireAdmin,
+  asyncRoute(rep.saveReconciliation),
+);
 export default router;

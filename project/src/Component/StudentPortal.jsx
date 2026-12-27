@@ -24,6 +24,12 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
+const visitTime = (v) => {
+  const m = String(v || "").match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return "";
+  const h = +m[1];
+  return `${h % 12 || 12}:${m[2]} ${h >= 12 ? "PM" : "AM"}`;
+};
 const money = (v) =>
   new Intl.NumberFormat("en-IN", {
     style: "currency",
@@ -474,6 +480,12 @@ export default function StudentPortal() {
                     <p className="mt-1 text-xs text-[#806c4d]">
                       {date(m.start_date)} – {date(m.end_date)}
                     </p>
+                    {m.visit_from && m.visit_to && (
+                      <p className="mt-1 text-xs text-[#806c4d]">
+                        Your timing: {visitTime(m.visit_from)} –{" "}
+                        {visitTime(m.visit_to)}
+                      </p>
+                    )}
                     <p className="mt-2 text-xs text-[#806c4d]">
                       Seat: {m.seat_number || "Not assigned"}
                       {m.lab_name ? ` · ${m.lab_name}` : ""}

@@ -93,6 +93,8 @@ export default function StaffPortal() {
     startDate: today(),
     endDate: "",
     fee: "",
+    visitFrom: "",
+    visitTo: "",
   });
   const [att, setAtt] = useState({ studentId: "", action: "check_in" });
   const [pay, setPay] = useState({
@@ -218,6 +220,8 @@ export default function StaffPortal() {
         startDate: today(),
         endDate: "",
         fee: String(plans.find((x) => x.plan === "Full Day")?.fee ?? ""),
+        visitFrom: "",
+        visitTo: "",
       });
       return r;
     });
@@ -718,6 +722,40 @@ export default function StaffPortal() {
                           </option>
                         ))}
                       </select>
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="text-xs font-semibold text-[#705b3a]">
+                      Coming time (optional)
+                      <input
+                        type="time"
+                        min="07:00"
+                        max="22:00"
+                        className={`${field} mt-1`}
+                        value={studentForm.visitFrom}
+                        onChange={(e) =>
+                          setStudentForm((v) => ({
+                            ...v,
+                            visitFrom: e.target.value,
+                          }))
+                        }
+                      />
+                    </label>
+                    <label className="text-xs font-semibold text-[#705b3a]">
+                      Leaving time (optional)
+                      <input
+                        type="time"
+                        min="07:00"
+                        max="22:00"
+                        className={`${field} mt-1`}
+                        value={studentForm.visitTo}
+                        onChange={(e) =>
+                          setStudentForm((v) => ({
+                            ...v,
+                            visitTo: e.target.value,
+                          }))
+                        }
+                      />
                     </label>
                   </div>
                   <div className="grid grid-cols-2 gap-3">

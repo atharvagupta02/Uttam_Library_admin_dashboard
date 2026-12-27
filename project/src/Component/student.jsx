@@ -13,6 +13,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { api } from "../services/api.js";
+import ImportStudents from "./ImportStudents.jsx";
 
 /* ---------- helpers ---------- */
 const iso = (d) => d.toISOString().slice(0, 10);
@@ -27,6 +28,16 @@ const fmt = (s) =>
     month: "short",
     year: "numeric",
   });
+const time12 = (t) => {
+  const m = String(t || "").match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return "";
+  const h = +m[1];
+  return `${h % 12 || 12}:${m[2]} ${h >= 12 ? "PM" : "AM"}`;
+};
+const visitText = (m) =>
+  m.visitFrom && m.visitTo
+    ? `${time12(m.visitFrom)} – ${time12(m.visitTo)}`
+    : "Not set";
 const inr = (n) => "₹" + Number(n).toLocaleString("en-IN");
 const TODAY = iso(new Date());
 const PLANS = {
@@ -58,6 +69,8 @@ const normalizeStudent = (row) => ({
     start: row.start_date ? String(row.start_date).slice(0, 10) : TODAY,
     end: row.end_date ? String(row.end_date).slice(0, 10) : TODAY,
     fee: Number(row.fee || 0),
+    visitFrom: row.visit_from ? String(row.visit_from).slice(0, 5) : "",
+    visitTo: row.visit_to ? String(row.visit_to).slice(0, 5) : "",
   },
   payments: [],
 });
@@ -136,6 +149,8 @@ function StudentForm({ initial, onSave, onClose }) {
           start: TODAY,
           end: addMonths(TODAY, 1),
           fee: 3000,
+          visitFrom: "",
+          visitTo: "",
         },
   );
   const [err, setErr] = useState({});
@@ -161,6 +176,8 @@ function StudentForm({ initial, onSave, onClose }) {
         start: f.start,
         end: f.end,
         fee: +f.fee || 0,
+        visitFrom: f.visitFrom || "",
+        visitTo: f.visitTo || "",
       },
     });
   };
@@ -238,6 +255,31 @@ function StudentForm({ initial, onSave, onClose }) {
           onChange={set("fee")}
         />
       </Field>
+      <Field label="Coming time (optional)">
+        <input
+          type="time"
+          min="07:00"
+          max="22:00"
+          className={inputCls}
+          value={f.visitFrom || ""}
+          onChange={set("visitFrom")}
+        />
+      </Field>
+      <Field label="Leaving time (optional)">
+        <input
+          type="time"
+          min="07:00"
+          max="22:00"
+          className={inputCls}
+          value={f.visitTo || ""}
+          onChange={set("visitTo")}
+        />
+      </Field>
+      <p className="sm:col-span-2 -mt-1 text-xs text-[#7d6a50]">
+        Fill the time this student actually comes, e.g. 08:00 to 11:00. The
+        library is open 7 AM – 10 PM; Morning and Afternoon plans allow up to 6
+        hours.
+      </p>
       <div className="sm:col-span-2 mt-2 flex justify-end gap-2">
         <button
           type="button"
@@ -313,6 +355,7 @@ function StudentView({ s, onRenew, onEdit }) {
             ["Seat", s.membership.seat],
             ["Valid from", fmt(s.membership.start)],
             ["Valid till", fmt(s.membership.end)],
+            ["Visit time", visitText(s.membership)],
           ].map(([k, v]) => (
             <div key={k} className="rounded-lg border border-[#eadfc6] p-2.5">
               <small className="block text-[#7d6a50]">{k}</small>
@@ -460,6 +503,8 @@ export default function Students() {
           startDate: d.membership.start,
           endDate: d.membership.end,
           fee: d.membership.fee,
+          visitFrom: d.membership.visitFrom,
+          visitTo: d.membership.visitTo,
         }),
       });
       setModal(null);
@@ -486,6 +531,8 @@ export default function Students() {
           startDate: d.membership.start,
           endDate: d.membership.end,
           fee: d.membership.fee,
+          visitFrom: d.membership.visitFrom,
+          visitTo: d.membership.visitTo,
         }),
       });
       setModal({ type: "view", id: modal.id });
@@ -551,6 +598,12 @@ export default function Students() {
             Add, edit, search and manage student records and memberships.
           </p>
         </div>
+        <button
+          onClick={() => setModal({ type: "import" })}
+          className="flex items-center gap-2 rounded-xl border border-[#eadfc6] bg-[#fffdf7] px-4 py-2.5 font-semibold text-[#704713] shadow-sm hover:bg-[#F8F3E8]"
+        >
+          Import CSV
+        </button>
         <button
           onClick={() => setModal({ type: "add" })}
           className="flex items-center gap-2 rounded-xl bg-[#9a6a08] px-4 py-2.5 font-semibold text-white shadow-sm hover:bg-[#845a06]"
@@ -726,6 +779,18 @@ export default function Students() {
         </p>
       </section>
 
+      {modal?.type === "import" && (
+        <Modal
+          title="Import students from CSV"
+          onClose={() => setModal(null)}
+          wide
+        >
+          <ImportStudents
+            onClose={() => setModal(null)}
+            onDone={loadStudents}
+          />
+        </Modal>
+      )}
       {modal?.type === "add" && (
         <Modal title="Add student" onClose={() => setModal(null)} wide>
           <StudentForm onSave={add} onClose={() => setModal(null)} />

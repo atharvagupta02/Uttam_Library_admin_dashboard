@@ -6,44 +6,27 @@ const input =
 
 function StudentScan() {
   const token = new URLSearchParams(window.location.search).get("token") || "";
-  const [phone, setPhone] = useState("");
-  const [otp, setOtp] = useState("");
-  const [sent, setSent] = useState(false);
+  const [phone, setPhone] = useState(
+    () => localStorage.getItem("uttam_scan_phone") || "",
+  );
+  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
+  const [result, setResult] = useState(null);
   const [error, setError] = useState("");
-  const send = async () => {
-    setBusy(true);
-    setError("");
-    setMessage("");
-    try {
-      const r = await api("/attendance/otp", {
-        method: "POST",
-        body: JSON.stringify({ phone }),
-      });
-      setSent(true);
-      setMessage(r.message);
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setBusy(false);
-    }
-  };
   const mark = async (e) => {
     e.preventDefault();
     setBusy(true);
     setError("");
-    setMessage("");
     try {
       const r = await api("/attendance/mark", {
         method: "POST",
-        body: JSON.stringify({ phone, otp, qrToken: token }),
+        body: JSON.stringify({ phone, password, qrToken: token }),
       });
-      setMessage(`${r.message} ${r.student}`);
-      setOtp("");
-      setSent(false);
-    } catch (e) {
-      setError(e.message);
+      localStorage.setItem("uttam_scan_phone", phone);
+      setResult(r);
+      setPassword("");
+    } catch (e2) {
+      setError(e2.message);
     } finally {
       setBusy(false);
     }
@@ -52,56 +35,74 @@ function StudentScan() {
     <div className="mx-auto mt-10 max-w-md rounded-2xl border border-[#eadfc6] bg-[#fffdf7] p-6 text-[#2e1c0a] shadow-sm">
       <h1 className="text-2xl font-bold">Student attendance</h1>
       <p className="mt-1 text-sm text-[#7d6a50]">
-        Enter your registered mobile number to mark check-in or check-out.
+        Enter your mobile number and portal password. First scan = Check-in,
+        next scan = Check-out.
       </p>
-      <label className="mt-5 block text-sm font-medium">
-        Registered mobile number
-        <input
-          className={`${input} mt-1`}
-          inputMode="numeric"
-          maxLength={10}
-          value={phone}
-          onChange={(e) =>
-            setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))
-          }
-          placeholder="10-digit mobile number"
-        />
-      </label>
-      {!sent ? (
-        <button
-          disabled={busy || phone.length !== 10}
-          onClick={send}
-          className="mt-3 w-full rounded-lg bg-[#9a6a08] px-4 py-2.5 font-semibold text-white disabled:opacity-50"
+      {!token ? (
+        <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+          Invalid link. Please scan the QR code displayed at the library.
+        </p>
+      ) : result ? (
+        <div
+          className={`mt-5 rounded-xl p-5 text-center ${result.action === "check_in" ? "bg-[#e6efc9] text-[#3f5a10]" : "bg-[#fbf0cf] text-[#7a4b08]"}`}
         >
-          {busy ? "Sending OTP…" : "Send OTP"}
-        </button>
+          <p className="text-lg font-bold">
+            {result.action === "check_in" ? "Checked in ✔" : "Checked out ✔"}
+          </p>
+          <p className="mt-1">{result.student}</p>
+          <p className="text-sm">
+            {new Date().toLocaleTimeString("en-IN", {
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
+          </p>
+          <button
+            type="button"
+            onClick={() => setResult(null)}
+            className="mt-3 text-sm underline"
+          >
+            Back
+          </button>
+        </div>
       ) : (
-        <form onSubmit={mark} className="mt-3 space-y-3">
+        <form onSubmit={mark} className="mt-5 space-y-3">
           <label className="block text-sm font-medium">
-            OTP
+            Registered mobile number
             <input
               required
               className={`${input} mt-1`}
               inputMode="numeric"
-              value={otp}
+              autoComplete="username"
+              maxLength={10}
+              value={phone}
               onChange={(e) =>
-                setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))
+                setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))
               }
-              placeholder="Enter OTP"
+              placeholder="10-digit mobile number"
+            />
+          </label>
+          <label className="block text-sm font-medium">
+            Portal password
+            <input
+              required
+              type="password"
+              className={`${input} mt-1`}
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Your student portal password"
             />
           </label>
           <button
-            disabled={busy || otp.length < 4}
+            disabled={busy || phone.length !== 10 || !password}
             className="w-full rounded-lg bg-[#9a6a08] px-4 py-2.5 font-semibold text-white disabled:opacity-50"
           >
-            {busy ? "Verifying…" : "Verify and mark attendance"}
+            {busy ? "Please wait…" : "Mark attendance"}
           </button>
+          <p className="text-xs text-[#7d6a50]">
+            Forgot your password? Ask the library desk to reset it.
+          </p>
         </form>
-      )}
-      {message && (
-        <p className="mt-4 rounded-lg bg-green-50 p-3 text-sm text-green-800">
-          {message}
-        </p>
       )}
       {error && (
         <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">

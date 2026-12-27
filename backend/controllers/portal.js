@@ -1,6 +1,10 @@
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { pool, query } from "../config/db.js";
+import {
+  normalizeVisitWindow,
+  previousVisitWindow,
+} from "../utils/visitWindow.js";
 
 const fail = (message, status = 400) =>
   Object.assign(new Error(message), { status });
@@ -183,7 +187,7 @@ export async function studentDashboard(req, res) {
         [id],
       ),
       query(
-        "SELECT m.id,m.plan,m.start_date,m.end_date,m.fee,m.status,s.seat_number,s.lab_name FROM memberships m LEFT JOIN seats s ON s.id=m.seat_id WHERE m.student_id=? ORDER BY m.id DESC",
+        "SELECT m.id,m.plan,m.start_date,m.end_date,m.visit_from,m.visit_to,m.fee,m.status,s.seat_number,s.lab_name FROM memberships m LEFT JOIN seats s ON s.id=m.seat_id WHERE m.student_id=? ORDER BY m.id DESC",
         [id],
       ),
       query(
@@ -298,9 +302,22 @@ export async function renewMembership(req, res) {
       if (bookings.length)
         throw fail("This seat is already booked for the selected period.", 409);
     }
+    const visit =
+      req.body.visitFrom !== undefined || req.body.visitTo !== undefined
+        ? normalizeVisitWindow(plan, req.body.visitFrom, req.body.visitTo)
+        : await previousVisitWindow(conn, studentId, plan);
     const [r] = await conn.execute(
-      "INSERT INTO memberships(student_id,plan,seat_id,start_date,end_date,fee,status) VALUES(?,?,?,?,?,?, 'active')",
-      [studentId, plan, seatId || null, startDate, endDate, Number(fee)],
+      "INSERT INTO memberships(student_id,plan,seat_id,start_date,end_date,fee,status,visit_from,visit_to) VALUES(?,?,?,?,?,?, 'active',?,?)",
+      [
+        studentId,
+        plan,
+        seatId || null,
+        startDate,
+        endDate,
+        Number(fee),
+        visit.from,
+        visit.to,
+      ],
     );
     await conn.commit();
     res.status(201).json({ id: r.insertId, message: "Membership renewed." });
