@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { api } from "../services/api.js";
 import ImportStudents from "./ImportStudents.jsx";
+import SeatPicker from "./SeatPicker.jsx";
 
 /* ---------- helpers ---------- */
 const iso = (d) => d.toISOString().slice(0, 10);
@@ -46,13 +47,20 @@ const PLANS = {
   "Full Day": "7 AM – 10 PM",
 };
 
-// status is derived: deactivated -> Inactive, past end date -> Expired, else Active
+// deactivated -> Inactive, no paid period yet -> Payment pending, past end date -> Expired
 const statusOf = (s) =>
-  !s.isActive ? "Inactive" : s.membership.end < TODAY ? "Expired" : "Active";
+  !s.isActive
+    ? "Inactive"
+    : s.unpaid && !s.hasPaid
+      ? "Payment pending"
+      : s.membership.end < TODAY
+        ? "Expired"
+        : "Active";
 const STATUS_STYLE = {
   Active: "bg-[#e6efc9] text-[#4a6a14]",
   Expired: "bg-[#fde6c8] text-[#b3541a]",
   Inactive: "bg-[#ece6d8] text-[#6f6048]",
+  "Payment pending": "bg-[#fdf0b8] text-[#7a5b00]",
 };
 
 const normalizeStudent = (row) => ({
@@ -62,6 +70,9 @@ const normalizeStudent = (row) => ({
   address: row.address || "",
   joined: String(row.joined_on || row.joined || TODAY).slice(0, 10),
   isActive: Boolean(Number(row.is_active ?? row.isActive ?? 1)),
+  hasMembership: Boolean(row.plan),
+  unpaid: row.membership_status === "pending",
+  hasPaid: Boolean(Number(row.has_paid || 0)),
   membership: {
     plan: row.plan || "—",
     seat: row.seat_number || "—",
@@ -138,6 +149,9 @@ function StudentForm({ initial, onSave, onClose }) {
           address: initial.address,
           joined: initial.joined,
           ...initial.membership,
+          ...(initial.hasMembership
+            ? {}
+            : { plan: "Full Day", end: addMonths(TODAY, 1), fee: 3000 }),
         }
       : {
           name: "",
@@ -146,6 +160,7 @@ function StudentForm({ initial, onSave, onClose }) {
           joined: TODAY,
           plan: "Full Day",
           seat: "",
+          seatId: null,
           start: TODAY,
           end: addMonths(TODAY, 1),
           fee: 3000,
@@ -154,7 +169,13 @@ function StudentForm({ initial, onSave, onClose }) {
         },
   );
   const [err, setErr] = useState({});
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  // for a student without a membership, only save one if these fields are touched
+  const [touched, setTouched] = useState(false);
+  const set = (k) => (e) => {
+    if (["plan", "start", "end", "fee", "visitFrom", "visitTo"].includes(k))
+      setTouched(true);
+    setF({ ...f, [k]: e.target.value });
+  };
 
   const submit = (e) => {
     e.preventDefault();
@@ -170,9 +191,10 @@ function StudentForm({ initial, onSave, onClose }) {
       phone: f.phone,
       address: f.address.trim(),
       joined: f.joined,
+      skipMembership: editing && !initial.hasMembership && !touched,
       membership: {
         plan: f.plan,
-        seat: f.seat.trim() || "—",
+        seatId: f.seatId,
         start: f.start,
         end: f.end,
         fee: +f.fee || 0,
@@ -227,9 +249,6 @@ function StudentForm({ initial, onSave, onClose }) {
           ))}
         </select>
       </Field>
-      <Field label="Seat (e.g. A-12)">
-        <input className={inputCls} value={f.seat} onChange={set("seat")} />
-      </Field>
       <Field label="Start date">
         <input
           type="date"
@@ -246,6 +265,19 @@ function StudentForm({ initial, onSave, onClose }) {
           onChange={set("end")}
         />
       </Field>
+      <div className="sm:col-span-2">
+        <SeatPicker
+          plan={f.plan}
+          start={f.start}
+          end={f.end}
+          studentId={initial?.id}
+          value={f.seatId}
+          onChange={(seatId) => {
+            setTouched(true);
+            setF((v) => ({ ...v, seatId }));
+          }}
+        />
+      </div>
       <Field label="Fee (₹)">
         <input
           type="number"
@@ -324,7 +356,7 @@ function StudentView({ s, onRenew, onEdit }) {
         </button>
         <button
           onClick={onRenew}
-          disabled={!s.isActive}
+          disabled={!s.isActive || !s.hasMembership || s.unpaid}
           className="flex items-center gap-1.5 rounded-lg bg-[#9a6a08] px-3 py-2 font-semibold text-white hover:bg-[#845a06] disabled:opacity-40"
         >
           <RefreshCw size={15} />
@@ -470,7 +502,13 @@ export default function Students() {
   }, [modal?.type, modal?.id]);
   const current = list.find((s) => s.id === modal?.id);
   const counts = useMemo(() => {
-    const c = { All: list.length, Active: 0, Expired: 0, Inactive: 0 };
+    const c = {
+      All: list.length,
+      Active: 0,
+      "Payment pending": 0,
+      Expired: 0,
+      Inactive: 0,
+    };
     list.forEach((s) => c[statusOf(s)]++);
     return c;
   }, [list]);
@@ -499,7 +537,7 @@ export default function Students() {
           address: d.address,
           joined: d.joined,
           plan: d.membership.plan,
-          seatNumber: d.membership.seat === "—" ? "" : d.membership.seat,
+          seatId: d.membership.seatId,
           startDate: d.membership.start,
           endDate: d.membership.end,
           fee: d.membership.fee,
@@ -526,13 +564,15 @@ export default function Students() {
           name: d.name,
           phone: d.phone,
           address: d.address,
-          plan: d.membership.plan,
-          seatNumber: d.membership.seat === "—" ? "" : d.membership.seat,
-          startDate: d.membership.start,
-          endDate: d.membership.end,
-          fee: d.membership.fee,
-          visitFrom: d.membership.visitFrom,
-          visitTo: d.membership.visitTo,
+          ...(!d.skipMembership && {
+            plan: d.membership.plan,
+            seatId: d.membership.seatId,
+            startDate: d.membership.start,
+            endDate: d.membership.end,
+            fee: d.membership.fee,
+            visitFrom: d.membership.visitFrom,
+            visitTo: d.membership.visitTo,
+          }),
         }),
       });
       setModal({ type: "view", id: modal.id });
@@ -555,8 +595,7 @@ export default function Students() {
         method: "PUT",
         body: JSON.stringify({
           plan: current.membership.plan,
-          seatNumber:
-            current.membership.seat === "—" ? "" : current.membership.seat,
+          seatId: current.membership.seatId,
           startDate: start,
           endDate: addMonths(start, 1),
           fee: current.membership.fee,
@@ -651,16 +690,18 @@ export default function Students() {
             role="group"
             aria-label="Filter by status"
           >
-            {["All", "Active", "Expired", "Inactive"].map((k) => (
-              <button
-                key={k}
-                onClick={() => setFilter(k)}
-                aria-pressed={filter === k}
-                className={`rounded-full border px-3.5 py-1.5 text-[13px] font-medium ${filter === k ? "border-[#9a6a08] bg-[#9a6a08] text-white" : "border-[#eadfc6] bg-white hover:bg-[#fbf0cf]"}`}
-              >
-                {k} <span className="opacity-70">{counts[k]}</span>
-              </button>
-            ))}
+            {["All", "Active", "Payment pending", "Expired", "Inactive"].map(
+              (k) => (
+                <button
+                  key={k}
+                  onClick={() => setFilter(k)}
+                  aria-pressed={filter === k}
+                  className={`rounded-full border px-3.5 py-1.5 text-[13px] font-medium ${filter === k ? "border-[#9a6a08] bg-[#9a6a08] text-white" : "border-[#eadfc6] bg-white hover:bg-[#fbf0cf]"}`}
+                >
+                  {k} <span className="opacity-70">{counts[k]}</span>
+                </button>
+              ),
+            )}
           </div>
         </div>
 

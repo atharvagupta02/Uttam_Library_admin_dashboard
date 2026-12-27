@@ -5,6 +5,7 @@ import {
   normalizeVisitWindow,
   previousVisitWindow,
 } from "../utils/visitWindow.js";
+import { ensureMembershipSeatAvailable } from "./core.js";
 
 const fail = (message, status = 400) =>
   Object.assign(new Error(message), { status });
@@ -268,46 +269,28 @@ export async function renewMembership(req, res) {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    if (seatId) {
-      const [seat] = await conn.execute(
-        "SELECT id FROM seats WHERE id=? AND is_active=1",
-        [seatId],
+    const [unpaid] = await conn.execute(
+      "SELECT id FROM memberships WHERE student_id=? AND status='pending' LIMIT 1",
+      [studentId],
+    );
+    if (unpaid.length)
+      throw fail(
+        "This student already has an unpaid membership. Collect that payment or edit the student.",
+        409,
       );
-      if (!seat.length) throw fail("Selected seat is not available.", 404);
-      const conflict =
-        plan === "Full Day"
-          ? "plan IN ('Morning','Afternoon','Full Day')"
-          : plan === "Morning"
-            ? "plan IN ('Morning','Full Day')"
-            : "plan IN ('Afternoon','Full Day')";
-      const [assigned] = await conn.execute(
-        `SELECT id FROM memberships WHERE seat_id=? AND status='active' AND start_date<=? AND end_date>=? AND ${conflict} LIMIT 1`,
-        [seatId, endDate, startDate],
-      );
-      if (assigned.length)
-        throw fail(
-          "This seat is already assigned for an overlapping membership period.",
-          409,
-        );
-      const bookingConflict =
-        plan === "Full Day"
-          ? "shift IN ('Morning','Afternoon','Full Day')"
-          : plan === "Morning"
-            ? "shift IN ('Morning','Full Day')"
-            : "shift IN ('Afternoon','Full Day')";
-      const [bookings] = await conn.execute(
-        `SELECT id FROM seat_bookings WHERE seat_id=? AND status='confirmed' AND start_date<=? AND end_date>=? AND ${bookingConflict} LIMIT 1`,
-        [seatId, endDate, startDate],
-      );
-      if (bookings.length)
-        throw fail("This seat is already booked for the selected period.", 409);
-    }
+    await ensureMembershipSeatAvailable(conn, {
+      seatId,
+      plan,
+      startDate,
+      endDate,
+      studentId,
+    });
     const visit =
       req.body.visitFrom !== undefined || req.body.visitTo !== undefined
         ? normalizeVisitWindow(plan, req.body.visitFrom, req.body.visitTo)
         : await previousVisitWindow(conn, studentId, plan);
     const [r] = await conn.execute(
-      "INSERT INTO memberships(student_id,plan,seat_id,start_date,end_date,fee,status,visit_from,visit_to) VALUES(?,?,?,?,?,?, 'active',?,?)",
+      "INSERT INTO memberships(student_id,plan,seat_id,start_date,end_date,fee,status,visit_from,visit_to) VALUES(?,?,?,?,?,?,?,?,?)",
       [
         studentId,
         plan,
@@ -315,6 +298,7 @@ export async function renewMembership(req, res) {
         startDate,
         endDate,
         Number(fee),
+        Number(fee) > 0 ? "pending" : "active",
         visit.from,
         visit.to,
       ],
@@ -367,9 +351,31 @@ export async function recordPayment(req, res) {
     .filter(Boolean)
     .join(" | ")
     .slice(0, 500);
+  // Link a full membership payment to the unpaid membership, so approval activates it.
+  let membershipId = null;
+  if (bookingType === "membership") {
+    const [unpaid] = await query(
+      `SELECT m.id,m.fee FROM memberships m WHERE m.student_id=? AND m.status='pending'
+         AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.booking_type='membership' AND p.booking_id=m.id AND p.status='pending_verification')
+       ORDER BY m.id LIMIT 1`,
+      [studentId],
+    );
+    if (unpaid && Number(amount) < Number(unpaid.fee))
+      throw fail(
+        `The unpaid membership fee is ₹${unpaid.fee}. Enter the full amount.`,
+      );
+    membershipId = unpaid?.id ?? null;
+  }
   const [r] = await pool.execute(
-    "INSERT INTO payments(student_id,booking_type,amount,method,status,note) VALUES(?,?,?,?, 'pending_verification',?)",
-    [studentId, bookingType, Number(amount), method, noteText || null],
+    "INSERT INTO payments(student_id,booking_type,booking_id,amount,method,status,note) VALUES(?,?,?,?,?, 'pending_verification',?)",
+    [
+      studentId,
+      bookingType,
+      membershipId,
+      Number(amount),
+      method,
+      noteText || null,
+    ],
   );
   res.status(201).json({
     id: r.insertId,

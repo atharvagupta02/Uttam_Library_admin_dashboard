@@ -7,6 +7,7 @@ import {
   getPortalToken,
   readTokenPayload,
 } from "../services/api";
+import SeatPicker from "./SeatPicker.jsx";
 import {
   LayoutDashboard,
   Users,
@@ -703,26 +704,21 @@ export default function StaffPortal() {
                         ))}
                       </select>
                     </label>
-                    <label className="text-xs font-semibold text-[#705b3a]">
-                      Seat
-                      <select
-                        className={`${field} mt-1`}
+                    <div className="col-span-2">
+                      <SeatPicker
+                        plan={studentForm.plan}
+                        start={studentForm.startDate}
+                        end={studentForm.endDate}
+                        studentId={studentForm.studentId}
                         value={studentForm.seatId}
-                        onChange={(e) =>
+                        onChange={(seatId) =>
                           setStudentForm((v) => ({
                             ...v,
-                            seatId: e.target.value,
+                            seatId: seatId || "",
                           }))
                         }
-                      >
-                        <option value="">No seat</option>
-                        {seats.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.seat_number} · {s.lab_name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                      />
+                    </div>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <label className="text-xs font-semibold text-[#705b3a]">
@@ -873,7 +869,9 @@ export default function StaffPortal() {
                           </p>
                         </div>
                         <p className="text-xs text-[#705b3a]">
-                          {s.seat_id ? `Seat ${s.seat_id}` : "Not assigned"}
+                          {s.seat_number
+                            ? `Seat ${s.seat_number}`
+                            : "Not assigned"}
                         </p>
                         <p className="text-xs text-[#705b3a]">
                           {date(s.end_date)}
@@ -1075,7 +1073,7 @@ export default function StaffPortal() {
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <h2 className="text-lg font-bold">
-                      Seat & locker bookings awaiting payment
+                      Memberships and bookings awaiting payment
                     </h2>
                     <p className="mt-1 text-xs leading-5 text-[#8a7654]">
                       Record cash, UPI or bank transfer received from a student.
@@ -1113,9 +1111,9 @@ export default function StaffPortal() {
                             </p>
                           </td>
                           <td className="px-3 py-3">
-                            {booking.booking_type === "seat"
-                              ? "Seat"
-                              : "Locker"}{" "}
+                            <span className="capitalize">
+                              {booking.booking_type}
+                            </span>{" "}
                             · {booking.resource_number || "—"}
                             {booking.shift ? (
                               <p className="text-[10px] text-[#8a7654]">
@@ -1167,7 +1165,7 @@ export default function StaffPortal() {
                             colSpan="6"
                             className="px-3 py-8 text-center text-sm text-[#8a7654]"
                           >
-                            No unpaid seat or locker bookings.
+                            Nothing is awaiting payment.
                           </td>
                         </tr>
                       )}
@@ -1381,9 +1379,9 @@ export default function StaffPortal() {
                         {bookingPayment.student_name} · {bookingPayment.phone}
                       </p>
                       <p className="mt-1">
-                        {bookingPayment.booking_type === "seat"
-                          ? "Seat"
-                          : "Locker"}{" "}
+                        <span className="capitalize">
+                          {bookingPayment.booking_type}
+                        </span>{" "}
                         · {bookingPayment.resource_number || "—"}
                       </p>
                       <p className="mt-1 text-lg font-bold">
@@ -1433,7 +1431,7 @@ export default function StaffPortal() {
                       )}
                       <p className="rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-900">
                         The payment will be sent to Admin for verification. The
-                        seat or locker is not reserved until approval.
+                        membership or booking is activated after approval.
                       </p>
                       <div className="flex justify-end gap-2">
                         <button
@@ -1505,23 +1503,18 @@ export default function StaffPortal() {
                       ))}
                     </select>
                   </label>
-                  <label className="block text-xs font-semibold text-[#705b3a]">
-                    Seat (optional)
-                    <select
-                      className={`${field} mt-1`}
+                  <div>
+                    <SeatPicker
+                      plan={renew.plan}
+                      start={renew.startDate}
+                      end={renew.endDate}
+                      studentId={renew.studentId}
                       value={renew.seatId}
-                      onChange={(e) =>
-                        setRenew((v) => ({ ...v, seatId: e.target.value }))
+                      onChange={(seatId) =>
+                        setRenew((v) => ({ ...v, seatId: seatId || "" }))
                       }
-                    >
-                      <option value="">No seat assigned</option>
-                      {seats.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.seat_number} · {s.lab_name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                    />
+                  </div>
                   <div className="grid grid-cols-2 gap-3">
                     <label className="text-xs font-semibold text-[#705b3a]">
                       Start date

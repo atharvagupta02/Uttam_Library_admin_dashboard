@@ -69,7 +69,17 @@ export default function StudentPortal() {
       alive = false;
     };
   }, []);
-  const current = useMemo(() => data?.memberships?.[0] || null, [data]);
+  const current = useMemo(() => {
+    const list = data?.memberships || [];
+    const now = new Date().toISOString().slice(0, 10);
+    return (
+      list.find(
+        (m) => m.status === "active" && String(m.end_date).slice(0, 10) >= now,
+      ) ||
+      list[0] ||
+      null
+    );
+  }, [data]);
   const expired =
     current?.end_date &&
     new Date(`${String(current.end_date).slice(0, 10)}T23:59:59`) < new Date();

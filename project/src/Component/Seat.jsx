@@ -64,13 +64,33 @@ export default function Seats() {
   );
   const selectedSeat = seats.find((s) => Number(s.id) === Number(seatId));
 
+  // Which seats are free for the chosen shift across the whole date range.
+  const [freeIds, setFreeIds] = useState(null);
+  useEffect(() => {
+    setFreeIds(null);
+    if (!startDate || !endDate || endDate < startDate) return;
+    let live = true;
+    const params = new URLSearchParams({ plan: shift, startDate, endDate });
+    api(`/seats/availability?${params}`)
+      .then(
+        (rows) =>
+          live &&
+          setFreeIds(
+            new Set(
+              rows.filter((r) => Number(r.available)).map((r) => Number(r.id)),
+            ),
+          ),
+      )
+      .catch((e) => live && setError(e.message));
+    return () => {
+      live = false;
+    };
+  }, [shift, startDate, endDate, bookings]);
+  const isLocked = (id) => freeIds !== null && !freeIds.has(Number(id));
+
   const overlaps = (existing, wanted) =>
     existing === "Full Day" || wanted === "Full Day" || existing === wanted;
-  const seatConflicts = selectedSeat
-    ? (bookedForSeat.get(Number(selectedSeat.id)) || []).some((b) =>
-        overlaps(b.shift, shift),
-      )
-    : false;
+  const seatConflicts = selectedSeat ? isLocked(selectedSeat.id) : false;
 
   const createBooking = async (e) => {
     e.preventDefault();
@@ -95,14 +115,40 @@ export default function Seats() {
         student: selectedStudent,
         seat: selectedSeat,
         amount: Number(amount),
+        shift,
       });
+      // Start a fresh form. The view date stays, so the new lock is visible below.
+      setStudentId("");
+      setSeatId("");
+      setShift("Morning");
+      setStartDate(today());
+      setEndDate("");
+      setAmount("");
       setMessage(
-        `Booking #${result.bookingId} created. It is saved as unpaid and will remain in Payments until payment is confirmed. The seat is not locked yet.`,
+        `Booking #${result.bookingId} created. The seat is now locked. It stays in Payments as unpaid until payment is confirmed.`,
       );
+      await load();
     } catch (e) {
       setError(e.message);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const cancelBooking = async (booking) => {
+    if (!window.confirm(`Cancel ${booking.student_name}'s unpaid booking?`))
+      return;
+    setError("");
+    setMessage("");
+    try {
+      const result = await api(`/seat-bookings/${booking.id}/cancel`, {
+        method: "POST",
+      });
+      if (pending?.bookingId === booking.id) setPending(null);
+      setMessage(result.message);
+      await load();
+    } catch (e) {
+      setError(e.message);
     }
   };
 
@@ -129,7 +175,7 @@ export default function Seats() {
         onFailure: (e) =>
           setError(
             e.message ||
-              "Payment could not be completed. The seat remains available.",
+              "Payment could not be completed. The seat stays locked and unpaid.",
           ),
       });
     } catch (e) {
@@ -156,7 +202,7 @@ export default function Seats() {
       });
       setMessage(
         result.message ||
-          "Cash payment submitted for verification. The seat is not locked until approved.",
+          "Cash payment submitted for verification. The seat stays locked while it waits for approval.",
       );
       setPending(null);
       await load();
@@ -242,11 +288,17 @@ export default function Seats() {
             >
               <option value="">Select seat</option>
               {seats.map((s) => (
-                <option key={s.id} value={s.id}>
+                <option key={s.id} value={s.id} disabled={isLocked(s.id)}>
                   {s.seat_number} — {s.lab_name}
+                  {isLocked(s.id) ? " (locked)" : ""}
                 </option>
               ))}
             </select>
+            <span className="mt-1 block text-xs text-[#7d6a50]">
+              {freeIds
+                ? `${freeIds.size} of ${seats.length} seats free for these dates`
+                : "Choose both dates to see which seats are free"}
+            </span>
           </label>
           <label className="text-sm">
             Shift
@@ -301,8 +353,8 @@ export default function Seats() {
           <div className="sm:col-span-2 lg:col-span-3">
             {seatConflicts && (
               <p className="mb-2 rounded-lg bg-amber-50 p-2 text-sm text-amber-800">
-                This seat has a confirmed booking for an overlapping shift on
-                the selected date. Choose another seat or shift.
+                Seat {selectedSeat.seat_number} is locked for this shift during
+                these dates. Choose another seat or shift.
               </p>
             )}
             <button
@@ -333,8 +385,8 @@ export default function Seats() {
               </h2>
               <p className="mt-1 text-sm text-[#7d6a50]">
                 {pending.student?.name} · Seat {pending.seat?.seat_number} ·{" "}
-                {shift} · {money(pending.amount)}. The seat is not reserved
-                until payment is confirmed.
+                {pending.shift} · {money(pending.amount)}. The seat is locked;
+                payment is pending.
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <button
@@ -377,7 +429,8 @@ export default function Seats() {
           <div>
             <h2 className="font-bold">Seat availability</h2>
             <p className="text-sm text-[#7d6a50]">
-              Availability is based on confirmed bookings for the selected date.
+              Seats taken by memberships and confirmed bookings on the selected
+              date.
             </p>
           </div>
           <label className="text-sm">
@@ -396,9 +449,11 @@ export default function Seats() {
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 md:grid-cols-7 lg:grid-cols-9">
               {list.map((s) => {
                 const activeBookings = bookedForSeat.get(Number(s.id)) || [];
-                const occupied = activeBookings.some((b) =>
+                const holds = activeBookings.filter((b) =>
                   overlaps(b.shift, shift),
                 );
+                const occupied = holds.length > 0;
+                const unpaid = holds.some((b) => b.status !== "confirmed");
                 return (
                   <div
                     key={s.id}
@@ -406,7 +461,13 @@ export default function Seats() {
                   >
                     <b>{s.seat_number}</b>
                     <p className="mt-1 text-[11px]">
-                      {occupied ? "Booked" : "Available"}
+                      {unpaid
+                        ? "Locked, unpaid"
+                        : occupied
+                          ? "Booked"
+                          : activeBookings.length
+                            ? `Free (${activeBookings[0].shift} taken)`
+                            : "Available"}
                     </p>
                   </div>
                 );
@@ -422,7 +483,7 @@ export default function Seats() {
       </section>
 
       <section className="mt-5 rounded-2xl border border-[#eadfc6] bg-[#fffdf7] p-5">
-        <h2 className="font-bold">Confirmed bookings for {date}</h2>
+        <h2 className="font-bold">Locked seats for {date}</h2>
         <div className="mt-3 overflow-x-auto">
           <table className="w-full min-w-[620px] text-left text-sm">
             <thead className="bg-[#f7efd8] text-[#7d6a50]">
@@ -437,7 +498,10 @@ export default function Seats() {
             </thead>
             <tbody>
               {bookings.map((b) => (
-                <tr key={b.id} className="border-b border-[#eadfc6]">
+                <tr
+                  key={`${b.source}-${b.id}`}
+                  className="border-b border-[#eadfc6]"
+                >
                   <td className="p-3 font-semibold">
                     {seats.find((s) => Number(s.id) === Number(b.seat_id))
                       ?.seat_number || b.seat_id}
@@ -449,15 +513,24 @@ export default function Seats() {
                   <td className="p-3">
                     <span className="rounded-full bg-green-100 px-2 py-1 text-xs font-semibold text-green-800">
                       <CheckCircle2 className="mr-1 inline" size={12} />
-                      Confirmed
+                      {b.status === "confirmed" ? "Confirmed" : "Unpaid"}
                     </span>
+                    {b.source === "booking" && b.status !== "confirmed" && (
+                      <button
+                        type="button"
+                        onClick={() => cancelBooking(b)}
+                        className="ml-2 text-xs font-semibold text-red-700 underline"
+                      >
+                        Cancel
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
               {!bookings.length && (
                 <tr>
                   <td colSpan="6" className="p-6 text-center text-[#7d6a50]">
-                    No confirmed bookings for this date.
+                    No seats are locked for this date.
                   </td>
                 </tr>
               )}

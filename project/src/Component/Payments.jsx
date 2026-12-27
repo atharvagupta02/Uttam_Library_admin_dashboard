@@ -227,8 +227,8 @@ export default function Payments() {
         <div>
           <h1 className="text-2xl font-bold">Payments</h1>
           <p className="mt-1 text-[#7d6a50]">
-            Payment history and unpaid seat or locker bookings from the library
-            database.
+            Payment history, unpaid memberships and unpaid bookings from the
+            library database.
           </p>
         </div>
         <button
@@ -590,7 +590,7 @@ export default function Payments() {
               <p className="rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-900">
                 {paymentMethod === "Razorpay"
                   ? "Razorpay will confirm the payment automatically after successful signature and capture verification."
-                  : "This entry will remain Pending Verification. Admin must approve it before the payment is marked Paid and the seat or locker is reserved."}
+                  : "This entry will remain Pending Verification. Admin must approve it before the payment is marked Paid and the membership or booking is activated."}
               </p>
               <div className="flex flex-wrap justify-end gap-2 pt-1">
                 <button

@@ -123,8 +123,18 @@ router.patch(
   requireAdmin,
   asyncRoute(c.deactivateStudent),
 );
-router.get("/seats", asyncRoute(c.listSeats));
+router.get(
+  "/seats/availability",
+  requireRoles("admin", "staff"),
+  asyncRoute(c.seatAvailability),
+);
+router.get("/seats", requireRoles("admin", "staff"), asyncRoute(c.listSeats));
 router.post("/seat-bookings", requireAdmin, asyncRoute(c.createSeatBooking));
+router.post(
+  "/seat-bookings/:id/cancel",
+  requireAdmin,
+  asyncRoute(c.cancelSeatBooking),
+);
 router.get(
   "/lockers",
   requireRoles("admin", "staff"),

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../services/api";
+import SeatPicker from "./SeatPicker.jsx";
 import {
   Plus,
   RefreshCw,
@@ -77,6 +78,7 @@ export default function Memberships() {
 
   const statusOf = (m) => {
     const end = String(m.end_date).slice(0, 10);
+    if (m.status === "pending") return "Payment pending";
     if (end < today() || m.status === "expired") return "Expired";
     const days = Math.ceil(
       (new Date(`${end}T00:00:00`) - new Date(`${today()}T00:00:00`)) /
@@ -102,7 +104,9 @@ export default function Memberships() {
   const expired = memberships.filter((m) => statusOf(m) === "Expired").length;
   const collected = memberships
     .filter(
-      (m) => String(m.created_at || "").slice(0, 7) === today().slice(0, 7),
+      (m) =>
+        m.status !== "pending" &&
+        String(m.created_at || "").slice(0, 7) === today().slice(0, 7),
     )
     .reduce((sum, m) => sum + Number(m.fee || 0), 0);
 
@@ -410,25 +414,18 @@ export default function Memberships() {
                   ))}
                 </select>
               </label>
-              <label className="text-xs font-semibold text-[#705b3a]">
-                Seat (optional)
-                <select
-                  className={field}
+              <div className="sm:col-span-2">
+                <SeatPicker
+                  plan={renew.plan}
+                  start={renew.startDate}
+                  end={renew.endDate}
+                  studentId={renew.studentId}
                   value={renew.seatId}
-                  onChange={(e) =>
-                    setRenew((v) => ({ ...v, seatId: e.target.value }))
+                  onChange={(seatId) =>
+                    setRenew((v) => ({ ...v, seatId: seatId || "" }))
                   }
-                >
-                  <option value="">No seat</option>
-                  {seats
-                    .filter((s) => s.is_active)
-                    .map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.seat_number} · {s.lab_name}
-                      </option>
-                    ))}
-                </select>
-              </label>
+                />
+              </div>
               <label className="text-xs font-semibold text-[#705b3a]">
                 Starts on
                 <input
