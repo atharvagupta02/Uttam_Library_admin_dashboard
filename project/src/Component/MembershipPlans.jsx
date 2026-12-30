@@ -100,8 +100,36 @@ export default function MembershipPlans() {
     setMessage("");
     setError("");
     setAdmission(
-      Boolean(id) && !memberships.some((m) => String(m.student_id) === id),
+      Boolean(id) &&
+        !memberships.some(
+          (m) =>
+            String(m.student_id) === id &&
+            ["active", "expired"].includes(m.status),
+        ),
     );
+  }
+
+  // Drops the unpaid membership so the plan and seat can be chosen again.
+  async function changePlan() {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await api(`/portal/memberships/${pending.id}/cancel`, { method: "POST" });
+      await load();
+      setSeatId("");
+      setAdmission(
+        !memberships.some(
+          (m) =>
+            String(m.student_id) === studentId &&
+            ["active", "expired"].includes(m.status),
+        ),
+      );
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function pay() {
@@ -226,10 +254,23 @@ export default function MembershipPlans() {
         </div>
 
         {pending ? (
-          <p className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-700">
-            This student has an unpaid membership of {money(pending.fee)}. Pay
-            it first.
-          </p>
+          <div className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-700">
+            <p>
+              This student has an unpaid membership of {money(pending.fee)}
+              {pending.seat_number
+                ? `, seat ${pending.seat_number}`
+                : ", no seat selected"}
+              . Pay it, or change it.
+            </p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={changePlan}
+              className="mt-2 font-semibold underline"
+            >
+              Change plan or seat
+            </button>
+          </div>
         ) : (
           <>
             {[
@@ -258,6 +299,11 @@ export default function MembershipPlans() {
                 {label}
               </label>
             ))}
+            {!(choice && studentId) && (
+              <p className="mt-4 text-sm text-[#806c4d]">
+                Choose a plan above and a student to see the free seats.
+              </p>
+            )}
             {choice && studentId && (
               <div className="mt-4">
                 <SeatPicker

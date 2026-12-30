@@ -396,6 +396,20 @@ export async function studentReceipt(req, res) {
   });
 }
 
+export async function cancelUnpaidMembership(req, res) {
+  const [result] = await pool.execute(
+    `UPDATE memberships SET status='cancelled' WHERE id=? AND status='pending'
+       AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.booking_type='membership' AND p.booking_id=memberships.id AND p.status='pending_verification')`,
+    [req.params.id],
+  );
+  if (!result.affectedRows)
+    throw fail(
+      "Only an unpaid membership can be changed. If a payment is waiting for approval, reject it first.",
+      409,
+    );
+  res.json({ message: "Unpaid membership removed." });
+}
+
 export async function listMembershipPlans(req, res) {
   const rows = await query(
     "SELECT plan, fee, months FROM membership_plans ORDER BY FIELD(plan,'Morning','Afternoon','Full Day'), plan",

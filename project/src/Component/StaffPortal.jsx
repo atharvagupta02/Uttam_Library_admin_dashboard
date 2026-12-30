@@ -392,28 +392,31 @@ export default function StaffPortal() {
           </p>
         </div>
         <nav className="flex-1 space-y-1 px-3 py-4">
-          <button
-            onClick={() => navigate("/membership-plans")}
-            className="group flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-sm font-semibold text-[#66533a] transition hover:bg-[#f8f3e8]"
-          >
-            <ReceiptText size={19} />
-            <span>Membership Plans</span>
-          </button>
           {nav.map(([id, label, Icon]) => (
-            <button
-              key={id}
-              onClick={() => {
-                setTab(id);
-                setMobileNav(false);
-              }}
-              className={`group flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-sm font-semibold transition ${tab === id ? "bg-[#f3e5bd] text-[#704713] shadow-sm" : "text-[#66533a] hover:bg-[#f8f3e8]"}`}
-            >
-              <Icon size={19} />
-              <span>{label}</span>
-              {tab === id && (
-                <span className="ml-auto h-2 w-2 rounded-full bg-[#b68a35]" />
+            <div key={id} className="space-y-1">
+              <button
+                onClick={() => {
+                  setTab(id);
+                  setMobileNav(false);
+                }}
+                className={`group flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-sm font-semibold transition ${tab === id ? "bg-[#f3e5bd] text-[#704713] shadow-sm" : "text-[#66533a] hover:bg-[#f8f3e8]"}`}
+              >
+                <Icon size={19} />
+                <span>{label}</span>
+                {tab === id && (
+                  <span className="ml-auto h-2 w-2 rounded-full bg-[#b68a35]" />
+                )}
+              </button>
+              {id === "overview" && (
+                <button
+                  onClick={() => navigate("/membership-plans")}
+                  className="group flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-sm font-semibold text-[#66533a] transition hover:bg-[#f8f3e8]"
+                >
+                  <ReceiptText size={19} />
+                  <span>Membership Plans</span>
+                </button>
               )}
-            </button>
+            </div>
           ))}
         </nav>
         <div className="border-t border-[#eee5d3] p-4">

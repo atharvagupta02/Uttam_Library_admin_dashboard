@@ -80,6 +80,11 @@ router.post(
   asyncRoute(p.manualAttendance),
 );
 router.post(
+  "/portal/memberships/:id/cancel",
+  requireRoles("admin", "staff"),
+  asyncRoute(p.cancelUnpaidMembership),
+);
+router.post(
   "/portal/memberships/renew",
   requireStaff,
   asyncRoute(p.renewMembership),
