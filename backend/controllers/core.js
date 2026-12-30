@@ -845,6 +845,7 @@ export async function recordManualPayment(req, res) {
     );
   const kind = PAYABLE[bookingType];
   const conn = await pool.getConnection();
+  let paymentId;
   try {
     await conn.beginTransaction();
     const [rows] = await conn.execute(
@@ -883,7 +884,7 @@ export async function recordManualPayment(req, res) {
       .filter(Boolean)
       .join(" | ")
       .slice(0, 500);
-    await conn.execute(
+    const [inserted] = await conn.execute(
       "INSERT INTO payments (student_id,booking_type,booking_id,amount,method,status,note) VALUES (?,?,?,?,?,?,?)",
       [
         rows[0].student_id,
@@ -896,16 +897,25 @@ export async function recordManualPayment(req, res) {
       ],
     );
     await conn.commit();
-    res.status(201).json({
-      status: "pending_verification",
-      message: `${methodLabel} payment recorded and sent to Admin for verification. The booking is not confirmed yet.`,
-    });
+    paymentId = inserted.insertId;
   } catch (e) {
     await conn.rollback();
     throw e;
   } finally {
     conn.release();
   }
+
+  // Admin is the approver, so an Admin's own entry is approved at once.
+  if (req.admin) {
+    req.body = { paymentId, approve: true };
+    return verifyCashPayment(req, res);
+  }
+  res.status(201).json({
+    paymentId,
+    status: "pending_verification",
+    message:
+      "Payment recorded and sent to Admin for verification. The booking is not confirmed yet.",
+  });
 }
 
 // Kept for compatibility with older clients that still call /payments/cash.

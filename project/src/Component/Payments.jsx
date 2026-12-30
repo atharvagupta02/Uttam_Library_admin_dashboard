@@ -185,11 +185,25 @@ export default function Payments() {
           note: paymentNote,
         }),
       });
-      setMessage(
-        result.message ||
-          "Payment recorded and sent to Admin for verification.",
-      );
+      // Admin needs no second approval: approve the entry straight away.
+      // If that fails, it stays in the list with Approve / Reject buttons.
       setSelectedBooking(null);
+      const done =
+        isAdmin && result.status === "pending_verification"
+          ? await api("/payments/manual/verify", {
+              method: "POST",
+              body: JSON.stringify({
+                paymentId: result.paymentId,
+                approve: true,
+              }),
+            }).catch(async (e) => {
+              await load();
+              throw e;
+            })
+          : result;
+      setMessage(
+        done.message || "Payment recorded and sent to Admin for verification.",
+      );
       await load();
     } catch (e) {
       setError(e.message || "The payment could not be recorded.");
@@ -396,6 +410,23 @@ export default function Payments() {
                       <span className="text-xs font-medium text-orange-700">
                         Refund review needed
                       </span>
+                    ) : row.status === "pending_verification" && isAdmin ? (
+                      <div className="flex gap-2">
+                        <button
+                          disabled={busyId === row.id}
+                          onClick={() => verify(row.id, true)}
+                          className="rounded-lg bg-[#9a6a08] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          disabled={busyId === row.id}
+                          onClick={() => verify(row.id, false)}
+                          className="rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 disabled:opacity-50"
+                        >
+                          Reject
+                        </button>
+                      </div>
                     ) : row.status === "pending_verification" ? (
                       <span className="text-xs font-medium text-amber-800">
                         Awaiting Admin
@@ -523,8 +554,8 @@ export default function Payments() {
                   Record Booking Payment
                 </h2>
                 <p className="mt-1 text-sm text-[#7d6a50]">
-                  Enter how the student paid. Offline payments need Admin
-                  verification.
+                  Enter how the student paid.
+                  {!isAdmin && " Offline payments need Admin verification."}
                 </p>
               </div>
               <button
@@ -590,7 +621,9 @@ export default function Payments() {
               <p className="rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-900">
                 {paymentMethod === "Razorpay"
                   ? "Razorpay will confirm the payment automatically after successful signature and capture verification."
-                  : "This entry will remain Pending Verification. Admin must approve it before the payment is marked Paid and the membership or booking is activated."}
+                  : isAdmin
+                    ? "Save only after you have received the money. It is marked Paid immediately."
+                    : "This entry will remain Pending Verification. Admin must approve it before the payment is marked Paid and the membership or booking is activated."}
               </p>
               <div className="flex flex-wrap justify-end gap-2 pt-1">
                 <button
@@ -609,7 +642,9 @@ export default function Payments() {
                     ? "Saving…"
                     : paymentMethod === "Razorpay"
                       ? "Continue to Razorpay"
-                      : "Save for Admin verification"}
+                      : isAdmin
+                        ? "Mark as paid"
+                        : "Save for Admin verification"}
                 </button>
               </div>
             </form>

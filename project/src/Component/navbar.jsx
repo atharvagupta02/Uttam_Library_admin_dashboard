@@ -28,14 +28,15 @@ import NotificationBell from "./NotificationBell.jsx";
 
 const LINKS = [
   { label: "Dashboard", icon: Home, path: "/admin" },
-  { label: "Students", icon: Users, path: "/student" },
   { label: "Staff", icon: Users, path: "/staff-management" },
+  { label: "Students", icon: Users, path: "/student" },
   { label: "Seats", icon: Armchair, path: "/seat" },
+  { label: "Lockers", icon: Lock, path: "/lockers" },
   { label: "Attendance", icon: CalendarCheck, path: "/attendance" },
   { label: "Memberships", icon: CreditCard, path: "/Membership" },
   { label: "Membership Plans", icon: CreditCard, path: "/membership-plans" },
   { label: "Payments", icon: Wallet, path: "/Payments" },
-  { label: "Lockers", icon: Lock, path: "/lockers" },
+  // { label: "Staff", icon: Users, path: "/staff-management" },
   { label: "Reports", icon: BarChart3, path: "/Reports" },
   { label: "Notifications", icon: Bell, path: "/notifications" },
 ];

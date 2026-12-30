@@ -197,13 +197,10 @@ export default function Seats() {
           bookingType: "seat",
           bookingId: pending.bookingId,
           amount: pending.amount,
-          note: "Cash received; awaiting admin verification.",
+          note: "Cash received at the desk.",
         }),
       });
-      setMessage(
-        result.message ||
-          "Cash payment submitted for verification. The seat stays locked while it waits for approval.",
-      );
+      setMessage(result.message || "Cash payment recorded.");
       setPending(null);
       await load();
     } catch (e) {

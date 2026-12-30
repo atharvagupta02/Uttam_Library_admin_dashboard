@@ -117,13 +117,10 @@ export default function Lockers() {
           bookingType: "locker",
           bookingId: pending.bookingId,
           amount: pending.amount,
-          note: "Cash received; awaiting admin verification.",
+          note: "Cash received at the desk.",
         }),
       });
-      setMessage(
-        r.message ||
-          "Cash payment submitted for admin verification. Locker is not locked yet.",
-      );
+      setMessage(r.message || "Cash payment recorded.");
       setPending(null);
       await load();
     } catch (e) {
