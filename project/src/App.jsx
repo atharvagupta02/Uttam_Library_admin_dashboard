@@ -12,6 +12,7 @@ import Home from "./Component/Home";
 import Student from "./Component/student";
 import Seat from "./Component/Seat.jsx";
 import Membership from "./Component/Membership.jsx";
+import MembershipPlans from "./Component/MembershipPlans.jsx";
 import Payments from "./Component/Payments.jsx";
 import Reports from "./Component/Reports.jsx";
 import Attendance from "./Component/Attendance.jsx";
@@ -63,6 +64,18 @@ function RoleRoute({ role, children }) {
   return children;
 }
 
+// Admin sees it inside the sidebar layout; staff see it as its own page.
+function PlansRoute() {
+  if (isTokenValid(getAdminToken(), "admin")) return <AdminLayout />;
+  return (
+    <RoleRoute role="staff">
+      <div className="min-h-screen bg-[#faf8f2]">
+        <Outlet />
+      </div>
+    </RoleRoute>
+  );
+}
+
 function EntryRoute() {
   const admin = getAdminToken();
   const portal = getPortalToken();
@@ -106,6 +119,9 @@ function AppRoutes() {
         }
       />
       <Route path="/attendance/scan" element={<Attendance />} />
+      <Route element={<PlansRoute />}>
+        <Route path="/membership-plans" element={<MembershipPlans />} />
+      </Route>
       <Route element={<AdminLayout />}>
         <Route path="/admin" element={<Home />} />
         <Route path="/student" element={<Student />} />

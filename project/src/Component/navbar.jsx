@@ -33,6 +33,7 @@ const LINKS = [
   { label: "Seats", icon: Armchair, path: "/seat" },
   { label: "Attendance", icon: CalendarCheck, path: "/attendance" },
   { label: "Memberships", icon: CreditCard, path: "/Membership" },
+  { label: "Membership Plans", icon: CreditCard, path: "/membership-plans" },
   { label: "Payments", icon: Wallet, path: "/Payments" },
   { label: "Lockers", icon: Lock, path: "/lockers" },
   { label: "Reports", icon: BarChart3, path: "/Reports" },

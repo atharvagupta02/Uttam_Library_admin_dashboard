@@ -36,6 +36,8 @@ import {
   EyeOff,
 } from "lucide-react";
 
+import logo from "./photos/logo.PNG";
+
 const today = () => new Date().toISOString().slice(0, 10);
 const money = (v) =>
   new Intl.NumberFormat("en-IN", {
@@ -361,9 +363,11 @@ export default function StaffPortal() {
         className={`fixed inset-y-0 left-0 z-50 flex w-[268px] flex-col border-r border-[#e8dcc0] bg-[#fffdf7] shadow-sm transition-transform duration-300 ${mobileNav ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}
       >
         <div className="flex h-[86px] items-center gap-3 border-b border-[#eee5d3] px-5">
-          <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-[#f7efd8] text-[#936408]">
-            <BookOpen size={23} />
-          </div>
+          <img
+            src={logo}
+            alt="Uttam Library"
+            className="h-11 w-11 shrink-0 rounded-full ring-2 ring-[#D6AC50]/40"
+          />
           <div>
             <p className="text-[16px] font-bold text-[#704713]">
               Uttam Library
@@ -388,6 +392,13 @@ export default function StaffPortal() {
           </p>
         </div>
         <nav className="flex-1 space-y-1 px-3 py-4">
+          <button
+            onClick={() => navigate("/membership-plans")}
+            className="group flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-sm font-semibold text-[#66533a] transition hover:bg-[#f8f3e8]"
+          >
+            <ReceiptText size={19} />
+            <span>Membership Plans</span>
+          </button>
           {nav.map(([id, label, Icon]) => (
             <button
               key={id}

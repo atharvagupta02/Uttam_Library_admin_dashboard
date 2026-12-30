@@ -44,7 +44,7 @@ const TODAY = iso(new Date());
 const PLANS = {
   Morning: "7 AM – 1 PM",
   Afternoon: "1 PM – 7 PM",
-  "Full Day": "7 AM – 10 PM",
+  "Full Day": "8 hours or more",
 };
 
 // deactivated -> Inactive, no paid period yet -> Payment pending, past end date -> Expired
@@ -309,7 +309,7 @@ function StudentForm({ initial, onSave, onClose }) {
       </Field>
       <p className="sm:col-span-2 -mt-1 text-xs text-[#7d6a50]">
         Fill the time this student actually comes, e.g. 08:00 to 11:00. The
-        library is open 7 AM – 10 PM; Morning and Afternoon plans allow up to 6
+        library is open 7 AM – 11 PM; Morning and Afternoon plans allow up to 6
         hours.
       </p>
       <div className="sm:col-span-2 mt-2 flex justify-end gap-2">

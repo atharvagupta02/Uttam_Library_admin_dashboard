@@ -1,3 +1,4 @@
+import logo from "./photos/logo.PNG";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import NotificationBell from "./NotificationBell.jsx";
@@ -171,9 +172,11 @@ export default function StudentPortal() {
         className={`fixed inset-y-0 left-0 z-50 flex w-[268px] flex-col border-r border-[#e8dcc0] bg-[#fffdf7] shadow-sm transition-transform duration-300 ${mobileNav ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}
       >
         <div className="flex h-[86px] items-center gap-3 border-b border-[#eee5d3] px-5">
-          <div className="grid h-11 w-11 place-items-center rounded-2xl bg-[#f7efd8] text-[#936408]">
-            <BookOpen size={23} />
-          </div>
+          <img
+            src={logo}
+            alt="Uttam Library"
+            className="h-11 w-11 shrink-0 rounded-full ring-2 ring-[#D6AC50]/40"
+          />
           <div>
             <p className="text-[16px] font-bold text-[#704713]">
               Uttam Library
