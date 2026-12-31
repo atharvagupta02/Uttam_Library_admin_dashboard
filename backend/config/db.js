@@ -18,12 +18,39 @@ export const pool = mysql.createPool({
   waitForConnections: true,
   connectionLimit: Number(process.env.DB_CONNECTION_LIMIT || 10),
   queueLimit: 0,
+  // Serverless hosts keep instances paused, so don't hold idle connections for long.
+  enableKeepAlive: true,
+  maxIdle: 2,
+  idleTimeout: 10000,
   timezone: "Z",
   dateStrings: true,
   decimalNumbers: true,
 });
 
+// Save and read all times in India time (the server itself may run in UTC).
+pool.on("connection", (connection) => {
+  connection.query("SET time_zone = '+05:30'", (error) => {
+    if (error) console.error("Could not set database timezone:", error.message);
+  });
+});
+
+// A pooled connection may already have been closed by the database server.
+const DROPPED = [
+  "ECONNRESET",
+  "EPIPE",
+  "ETIMEDOUT",
+  "PROTOCOL_CONNECTION_LOST",
+];
+
 export async function query(sql, params = []) {
-  const [rows] = await pool.execute(sql, params);
-  return rows;
+  // Only reads are repeated: repeating a write could save it twice.
+  const attempts = /^\s*select\b/i.test(sql) ? 3 : 1;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const [rows] = await pool.execute(sql, params);
+      return rows;
+    } catch (error) {
+      if (attempt >= attempts || !DROPPED.includes(error.code)) throw error;
+    }
+  }
 }

@@ -13,7 +13,8 @@ import {
   previousVisitWindow,
 } from "../utils/visitWindow.js";
 
-const today = () => new Date().toISOString().slice(0, 10);
+// Today in India (UTC+5:30), whatever timezone the server runs in.
+const today = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
 const safePhone = (value) =>
   String(value || "")
     .replace(/\D/g, "")
@@ -1194,12 +1195,12 @@ export async function markAttendance(req, res) {
   try {
     await conn.beginTransaction();
     const [recent] = await conn.execute(
-      "SELECT id FROM attendance WHERE student_id=? AND (check_in>=DATE_SUB(NOW(),INTERVAL 60 SECOND) OR check_out>=DATE_SUB(NOW(),INTERVAL 60 SECOND)) LIMIT 1",
+      "SELECT id FROM attendance WHERE student_id=? AND (check_in>=DATE_SUB(NOW(),INTERVAL 20 SECOND) OR check_out>=DATE_SUB(NOW(),INTERVAL 20 SECOND)) LIMIT 1",
       [student.id],
     );
     if (recent.length)
       throw fail(
-        "You scanned a moment ago. Please wait a minute before scanning again.",
+        "You scanned a moment ago. Please wait 20 seconds before scanning again.",
         429,
       );
     const [open] = await conn.execute(

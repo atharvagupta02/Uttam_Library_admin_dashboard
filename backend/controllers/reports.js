@@ -2,7 +2,8 @@ import { query } from "../config/db.js";
 
 const fail = (message, status = 400) =>
   Object.assign(new Error(message), { status });
-const today = () => new Date().toISOString().slice(0, 10);
+// Today in India (UTC+5:30), whatever timezone the server runs in.
+const today = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
 const INCOME = [
   "Membership",
   "Registration fee",

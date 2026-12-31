@@ -17,7 +17,8 @@ const cleanPhone = (v) =>
   String(v || "")
     .replace(/\D/g, "")
     .slice(-10);
-const today = () => new Date().toISOString().slice(0, 10);
+// Today in India (UTC+5:30), whatever timezone the server runs in.
+const today = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
 
 export async function staffLogin(req, res) {
   const username = String(req.body.username || "").trim(),
