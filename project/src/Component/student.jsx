@@ -15,6 +15,7 @@ import {
 import { api } from "../services/api.js";
 import ImportStudents from "./ImportStudents.jsx";
 import SeatPicker from "./SeatPicker.jsx";
+import { PhotoField, ViewPhoto } from "./StudentPhoto.jsx";
 
 /* ---------- helpers ---------- */
 const iso = (d) => d.toISOString().slice(0, 10);
@@ -66,6 +67,7 @@ const STATUS_STYLE = {
 const normalizeStudent = (row) => ({
   id: Number(row.id),
   name: row.name || "",
+  thumb: row.photo_thumb || null,
   phone: row.phone || "",
   address: row.address || "",
   joined: String(row.joined_on || row.joined || TODAY).slice(0, 10),
@@ -187,6 +189,7 @@ function StudentForm({ initial, onSave, onClose }) {
     setErr(er);
     if (Object.keys(er).length) return;
     onSave({
+      photo: f.photo,
       name: f.name.trim(),
       phone: f.phone,
       address: f.address.trim(),
@@ -206,6 +209,13 @@ function StudentForm({ initial, onSave, onClose }) {
 
   return (
     <form onSubmit={submit} className="grid gap-3.5 sm:grid-cols-2">
+      <div className="sm:col-span-2">
+        <PhotoField
+          studentId={initial?.id}
+          value={f.photo}
+          onChange={(photo) => setF((v) => ({ ...v, photo }))}
+        />
+      </div>
       <div className="sm:col-span-2">
         <Field label="Full name" error={err.name}>
           <input className={inputCls} value={f.name} onChange={set("name")} />
@@ -336,13 +346,15 @@ function StudentView({ s, onRenew, onEdit }) {
   return (
     <div className="space-y-5 text-sm">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="grid h-14 w-14 place-items-center rounded-full bg-[#fbf0cf] text-lg font-bold text-[#9a6a08]">
-          {s.name
-            .split(" ")
-            .map((w) => w[0])
-            .slice(0, 2)
-            .join("")}
-        </div>
+        <ViewPhoto id={s.id}>
+          <div className="grid h-14 w-14 place-items-center rounded-full bg-[#fbf0cf] text-lg font-bold text-[#9a6a08]">
+            {s.name
+              .split(" ")
+              .map((w) => w[0])
+              .slice(0, 2)
+              .join("")}
+          </div>
+        </ViewPhoto>
         <div className="flex-1">
           <b className="block text-lg">{s.name}</b>
           <Badge s={statusOf(s)} />
@@ -525,11 +537,25 @@ export default function Students() {
     );
   }, [list, q, filter]);
 
+  // Returns an error message instead of throwing: the student is already saved.
+  const savePhoto = async (id, photo) => {
+    if (photo === undefined) return "";
+    try {
+      await api(`/students/${id}/photo`, {
+        method: "PUT",
+        body: JSON.stringify(photo || { photo: null }),
+      });
+      return "";
+    } catch (e) {
+      return `the photo was not saved: ${e.message}`;
+    }
+  };
+
   const add = async (d) => {
     setSaving(true);
     setError("");
     try {
-      await api("/students", {
+      const created = await api("/students", {
         method: "POST",
         body: JSON.stringify({
           name: d.name,
@@ -546,7 +572,9 @@ export default function Students() {
         }),
       });
       setModal(null);
+      const photoError = await savePhoto(created.id, d.photo);
       await loadStudents();
+      if (photoError) setError(`Student added, but ${photoError}`);
     } catch (e) {
       setError(e.message || "Unable to add student.");
     } finally {
@@ -575,8 +603,10 @@ export default function Students() {
           }),
         }),
       });
+      const photoError = await savePhoto(modal.id, d.photo);
       setModal({ type: "view", id: modal.id });
       await loadStudents();
+      if (photoError) setError(`Details saved, but ${photoError}`);
     } catch (e) {
       setError(e.message || "Unable to update student.");
     } finally {
@@ -745,13 +775,21 @@ export default function Students() {
                   >
                     <td className="px-3 py-3">
                       <div className="flex items-center gap-2.5">
-                        <div className="grid h-9 w-9 place-items-center rounded-full bg-[#fbf0cf] text-xs font-semibold text-[#9a6a08]">
-                          {s.name
-                            .split(" ")
-                            .map((w) => w[0])
-                            .slice(0, 2)
-                            .join("")}
-                        </div>
+                        {s.thumb ? (
+                          <img
+                            src={s.thumb}
+                            alt=""
+                            className="h-9 w-9 rounded-full object-cover"
+                          />
+                        ) : (
+                          <div className="grid h-9 w-9 place-items-center rounded-full bg-[#fbf0cf] text-xs font-semibold text-[#9a6a08]">
+                            {s.name
+                              .split(" ")
+                              .map((w) => w[0])
+                              .slice(0, 2)
+                              .join("")}
+                          </div>
+                        )}
                         <div>
                           <b>{s.name}</b>
                           <small className="block text-[11.5px] text-[#7d6a50]">

@@ -132,13 +132,15 @@ export async function listStudents(req, res) {
     SELECT s.*, m.plan, m.seat_id, m.start_date, m.end_date, m.fee, m.visit_from, m.visit_to,
       COALESCE(st.seat_number, (SELECT bs.seat_number FROM seat_bookings b JOIN seats bs ON bs.id=b.seat_id WHERE b.student_id=m.student_id AND b.status IN ('confirmed','pending_payment','payment_failed') AND b.start_date<=m.end_date AND b.end_date>=m.start_date ORDER BY b.status='confirmed' DESC, b.id DESC LIMIT 1)) AS seat_number, m.status AS membership_status,
       EXISTS (SELECT 1 FROM memberships pm WHERE pm.student_id=s.id AND pm.status='active' AND pm.end_date>=CURDATE()) AS has_paid,
-      CASE WHEN sa.student_id IS NULL THEN 0 ELSE 1 END AS portal_enabled
+      CASE WHEN sa.student_id IS NULL THEN 0 ELSE 1 END AS portal_enabled,
+      ph.thumb AS photo_thumb
     FROM students s
     LEFT JOIN memberships m ON m.id = (
       SELECT id FROM memberships WHERE student_id=s.id ORDER BY id DESC LIMIT 1
     )
     LEFT JOIN seats st ON st.id=m.seat_id
     LEFT JOIN student_accounts sa ON sa.student_id=s.id
+    LEFT JOIN student_photos ph ON ph.student_id=s.id
     ORDER BY s.id DESC
   `);
   res.json(rows);

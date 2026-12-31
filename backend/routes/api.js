@@ -11,6 +11,7 @@ import * as c from "../controllers/core.js";
 import * as imp from "../controllers/studentImport.js";
 import * as rep from "../controllers/reports.js";
 import rateLimit from "express-rate-limit";
+import { getStudentPhoto, saveStudentPhoto } from "../controllers/photos.js";
 const router = Router();
 // QR attendance is public, so limit wrong-password guessing per mobile number (not per IP:
 // all students may share the library Wi-Fi). Successful scans do not count.
@@ -122,6 +123,16 @@ router.put(
   "/students/:id",
   requireRoles("admin", "staff"),
   asyncRoute(c.updateStudent),
+);
+router.get(
+  "/students/:id/photo",
+  requireRoles("admin", "staff"),
+  asyncRoute(getStudentPhoto),
+);
+router.put(
+  "/students/:id/photo",
+  requireRoles("admin", "staff"),
+  asyncRoute(saveStudentPhoto),
 );
 router.patch(
   "/students/:id/status",
